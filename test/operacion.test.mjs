@@ -50,7 +50,7 @@ test('OP2 respaldo y restauración en base aislada: mismas filas, misma vista p�
 });
 
 test('OP3 migraciones: idempotentes y el esquema impone las reglas clave', async () => {
-  const d = await createDb('memory'); assert.deepEqual(await migrate(d), ['001_init.sql']); assert.deepEqual(await migrate(d), []);
+  const d = await createDb('memory'); assert.deepEqual(await migrate(d), ['001_init.sql', '002_accesos.sql']); assert.deepEqual(await migrate(d), []);
   const idx = (await d.query("SELECT indexname FROM pg_indexes WHERE schemaname='public'")).map((r) => r.indexname);
   for (const i of ['one_confirmed', 'one_pending', 'one_open_case', 'app_user_email_lower']) assert.ok(idx.includes(i), 'índice ' + i);
   await d.close();

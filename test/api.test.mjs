@@ -70,10 +70,9 @@ test('administración multi-distrito: congregaciones, usuarios con varias congre
   assert.equal((await call('/api/admin', { action: 'district', slug: 'nuevo-dist', name: 'Nuevo' }, sup.cookie)).status, 409);
   const adB = await user('adb@t.test', { admin: true, district: 'osorno-norte' });
   assert.equal((await call('/api/admin', { action: 'district', slug: 'x-dist', name: 'x' }, adB.cookie)).status, 403);
-  assert.equal((await call('/api/admin', { email: 'n@t.test', name: 'n', congregations: [0], status: 'Activo', ver: 0 }, adB.cookie)).status, 400, 'no asigna congregaciones de otro distrito');
-  assert.equal((await call('/api/admin', { email: 'multi@t.test', name: 'M', congregations: [0, 1], status: 'Activo', ver: 0 }, adm.cookie)).status, 200);
-  assert.equal((await call('/api/admin', { email: 'MULTI@t.test', name: 'M', congregations: [0], status: 'Activo', ver: 0 }, adm.cookie)).status, 409, 'correo único sin distinguir mayúsculas');
-  const multi = await env.user('multi@t.test').catch(() => null); void multi;
+  assert.equal((await call('/api/admin', { action: 'access', op: 'invite', email: 'n@t.test', name: 'n', congregations: [0], role: 'coordinador' }, adB.cookie)).status, 400, 'no asigna congregaciones de otro distrito');
+  assert.equal((await call('/api/admin', { action: 'access', op: 'invite', email: 'multi@t.test', name: 'M', congregations: [0, 1], role: 'coordinador' }, adm.cookie)).status, 200);
+  assert.equal((await call('/api/admin', { action: 'access', op: 'invite', email: 'MULTI@t.test', name: 'M', congregations: [0], role: 'coordinador' }, adm.cookie)).status, 409, 'correo único sin distinguir mayúsculas');
   const m = { cookie: (await env.signIn('multi@t.test')).cookie };
   assert.equal((await call('/api/data', { kind: 'event', c: 1, date: '2026-12-30', title: 'm1' }, m.cookie)).status, 200);
   assert.equal((await call('/api/data', { kind: 'event', c: 2, date: '2026-12-30', title: 'm2' }, m.cookie)).status, 403);

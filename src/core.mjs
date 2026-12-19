@@ -7,7 +7,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const validDate = (s) => { if (typeof s !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(s)) return false; const d = new Date(s); return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s); };
 export const validTime = (s) => !s || /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 const H = 3600e3;
-export const POLICY = { assignHours: 48, escalateHours: 24, sessionHours: 12 };
+export const POLICY = { assignHours: 48, escalateHours: 24, sessionHours: 12, inviteDays: 7, reauthMinutes: 15 };
 const iso = (ms) => new Date(ms).toISOString();
 
 export const toItem = (r) => ({
@@ -264,6 +264,77 @@ export function createCore(db, { now = () => Date.now() } = {}) {
     return [200, { ok: true }];
   }
 
-  return { db, now, one, audit, cong, canEdit, canPublish, isPastor, project, liveItems, publishSnapshot, publicItems, revisionOf, saveItem,
+  // ---------- accesos (HU-ACCESOS) ----------
+  const isFresh = (u) => !!u.auth_at && now() - new Date(u.auth_at).getTime() <= POLICY.reauthMinutes * 60e3; // verificación reciente para acciones críticas
+  const accessState = (r) => (r.status === 'Pendiente' ? (new Date(r.invite_expires_at).getTime() < now() ? 'expirado' : 'pendiente') : r.status === 'Activo' ? 'activo' : 'revocado');
+  async function accessOp(u, scope, b) {
+    const email = String(b.email || '').trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(email)) return [400, { error: 'correo inválido' }];
+    const ids = [...new Set((b.congregations || []).map(Number))];
+    for (const id of ids) { const g = await cong(id); if (!g || g.district_id !== scope.id) return [400, { error: 'congregación fuera del distrito' }]; } // nadie concede fuera de su distrito
+    const role = ['coordinador', 'publicador', 'pastor'].includes(b.role) ? b.role : 'coordinador';
+    const names = async (list) => (list.length ? (await db.query('SELECT name FROM congregation WHERE id = ANY($1) ORDER BY id', [list])).map((r) => r.name).join(', ') : 'ninguna');
+    const cur = await one('SELECT * FROM app_user WHERE lower(email)=$1', [email]);
+    const expiry = () => iso(now() + POLICY.inviteDays * 24 * H);
+    const otherAdmins = async (id) => (await one("SELECT COUNT(*)::int n FROM app_user WHERE district_id=$1 AND is_admin AND status='Activo' AND id<>$2", [scope.id, id])).n;
+    const setMembership = async (t, id) => { await t.query('DELETE FROM membership WHERE user_id=$1', [id]); for (const cid of ids) await t.query('INSERT INTO membership(user_id,congregation_id,role) VALUES($1,$2,$3)', [id, cid, role]); };
+    if (b.op === 'invite') {
+      if (cur) return [409, { error: 'ese correo ya está registrado' }];
+      if (!String(b.name || '').trim()) return [400, { error: 'nombre requerido' }];
+      if (!b.admin && !ids.length) return [400, { error: 'elige al menos una congregación' }];
+      const nm = await names(ids); // se calcula ANTES de abrir la transacción (una sola conexión)
+      await db.tx(async (t) => {
+        const id = (await t.query("INSERT INTO app_user(district_id,email,name,status,is_admin,invited_by,invited_at,invite_expires_at) VALUES($1,$2,$3,'Pendiente',$4,$5,$6,$7) RETURNING id", [scope.id, email, String(b.name).trim().slice(0, 100), !!b.admin, u.id, iso(now()), expiry()]))[0].id;
+        await setMembership(t, id);
+        await audit(u, 'Invitó', `${email} · ${b.admin ? 'administrador' : role} · ${nm}`, scope.id, t);
+      });
+      return [200, { ok: true, state: 'pendiente' }];
+    }
+    if (!cur || cur.district_id !== scope.id) return [404, { error: 'usuario no existe' }];
+    if (cur.is_super && !u.is_super) return [403, { error: 'sin permiso sobre cuentas de plataforma' }];
+    if (b.op === 'update') {
+      if (!['Pendiente', 'Activo'].includes(cur.status)) return [409, { error: 'reactiva o reinvita antes de editar' }];
+      if (b.ver !== undefined && b.ver !== cur.version) return [409, { error: 'cambió; actualiza' }];
+      if (cur.is_admin && !b.admin && cur.status === 'Activo' && !(await otherAdmins(cur.id))) return [409, { error: 'el distrito debe conservar al menos un administrador activo' }];
+      const before = (await db.query('SELECT congregation_id id, role FROM membership WHERE user_id=$1 ORDER BY 1', [cur.id])); const bIds = before.map((x) => x.id), bRole = before[0]?.role || '—';
+      const newName = String(b.name || cur.name).trim().slice(0, 100), same = JSON.stringify(bIds) === JSON.stringify([...ids].sort((x, y) => x - y)) && bRole === (ids.length ? role : '—') && cur.is_admin === !!b.admin && newName === cur.name;
+      if (same) return [200, { ok: true, unchanged: true }];
+      const ch0 = JSON.stringify(bIds) !== JSON.stringify([...ids].sort((x, y) => x - y)) ? `congregaciones ${await names(bIds)} → ${await names(ids)}` : null;
+      await db.tx(async (t) => {
+        await t.query('UPDATE app_user SET name=$1,is_admin=$2,version=version+1 WHERE id=$3', [newName, !!b.admin, cur.id]); await setMembership(t, cur.id);
+        const ch = [bRole !== (ids.length ? role : '—') ? `rol ${bRole} → ${ids.length ? role : '—'}` : null, ch0, cur.is_admin !== !!b.admin ? `administrador ${cur.is_admin ? 'sí' : 'no'} → ${b.admin ? 'sí' : 'no'}` : null].filter(Boolean).join('; ');
+        await audit(u, 'Cambió rol o alcance', `${email}: ${ch || 'datos'}`, scope.id, t);
+      });
+      return [200, { ok: true }];
+    }
+    if (b.op === 'resend') {
+      if (cur.status !== 'Pendiente') return [409, { error: 'solo se reenvían invitaciones pendientes o expiradas' }];
+      await db.query('UPDATE app_user SET invite_expires_at=$1, invited_at=$2, invited_by=$3, version=version+1 WHERE id=$4', [expiry(), iso(now()), u.id, cur.id]);
+      await audit(u, 'Reenvió invitación', email, scope.id); return [200, { ok: true, state: 'pendiente' }];
+    }
+    if (b.op === 'cancel') {
+      if (cur.status !== 'Pendiente') return [409, { error: 'solo se cancelan invitaciones pendientes' }];
+      await db.query("UPDATE app_user SET status='Revocado', revoked_by=$1, revoked_at=$2, version=version+1 WHERE id=$3", [u.id, iso(now()), cur.id]);
+      await audit(u, 'Canceló invitación', email, scope.id); return [200, { ok: true, state: 'revocado' }];
+    }
+    if (b.op === 'revoke') {
+      if (cur.status !== 'Activo') return [409, { error: 'el acceso no está activo' }];
+      if (cur.is_admin && !(await otherAdmins(cur.id))) return [409, { error: 'el distrito debe conservar al menos un administrador activo' }];
+      await db.tx(async (t) => {
+        await t.query("UPDATE app_user SET status='Revocado', revoked_by=$1, revoked_at=$2, version=version+1 WHERE id=$3", [u.id, iso(now()), cur.id]);
+        await t.query('DELETE FROM session WHERE user_id=$1', [cur.id]); // corta incluso la sesión ya abierta
+        await audit(u, 'Revocó acceso', email, scope.id, t);
+      });
+      return [200, { ok: true, state: 'revocado' }];
+    }
+    if (b.op === 'reactivate') {
+      if (!['Revocado', 'Suspendido'].includes(cur.status)) return [409, { error: 'el acceso no está revocado' }];
+      await db.query("UPDATE app_user SET status='Pendiente', invited_by=$1, invited_at=$2, invite_expires_at=$3, revoked_by=NULL, revoked_at=NULL, version=version+1 WHERE id=$4", [u.id, iso(now()), expiry(), cur.id]);
+      await audit(u, 'Reinvitó', email, scope.id); return [200, { ok: true, state: 'pendiente' }];
+    }
+    return [400, { error: 'operación desconocida' }];
+  }
+
+  return { isFresh, accessState, accessOp, db, now, one, audit, cong, canEdit, canPublish, isPastor, project, liveItems, publishSnapshot, publicItems, revisionOf, saveItem,
     assign, respond, propose, sweep, myAssignments, casesFor, exceptionsFor, resolveException, getItem };
 }

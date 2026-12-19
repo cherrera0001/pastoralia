@@ -7,7 +7,7 @@ const h = (tag, props = {}, ...kids) => {
     else if (k === 'style') Object.assign(e.style, v);
     else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
   }
-  for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
+  for (const k of kids.flat(Infinity)) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
   return e;
 };
 const COLORS = []; // se llena desde /api/data (color por id de congregación)
@@ -43,6 +43,7 @@ const syncUrl = () => {
 async function api(path, body) {
   const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
   const j = await r.json().catch(() => null);
+  if (!r.ok && j?.error === 'reauth_required') { alert('Por seguridad, Google te pedirá confirmar tu identidad de nuevo para esta acción.'); location.href = j.url; throw Object.assign(new Error('Reautenticación requerida'), { status: r.status }); }
   if (!r.ok) throw Object.assign(new Error(j?.error || 'No se pudo completar la solicitud.'), { status: r.status });
   return j;
 }
@@ -184,9 +185,25 @@ async function adminView() {
   const a = st.admin, cname = (id) => a.congregations.find((g) => g.id === id)?.name || '#' + id;
   const tabs = ['Usuarios', 'Congregaciones', 'Integraciones', 'Historial', 'Papelera', ...(me().super ? ['Distritos'] : [])].map((t) => h('button', { 'aria-pressed': st.adminTab === t, onclick: () => { st.adminTab = t; render(); } }, t));
   const reload = async () => { st.admin = null; await load(); };
+  const dq = () => (st.distrito ? '?distrito=' + encodeURIComponent(st.distrito) : '');
   let body;
-  if (st.adminTab === 'Usuarios') body = [h('button', { class: 'primary', onclick: () => userDlg({ congregations: [], status: 'Activo', ver: 0, admin: false }) }, '+ Invitar usuario'),
-    a.users.map((u) => h('button', { class: 'entry', onclick: () => userDlg({ ...u, existing: true, admin: !!u.admin }) }, h('b', {}, u.name + ' · ' + u.status + (u.admin ? ' · Administrador' : '')), h('small', {}, `${u.position} · ${u.congregations.map(cname).join(', ') || 'sin congregaciones'} · ${u.email}`)))];
+  if (st.adminTab === 'Usuarios') {
+    const STATE = { pendiente: ['Pendiente', '#b45309'], activo: ['Activo', '#047857'], expirado: ['Expirada', '#b42318'], revocado: ['Revocado', '#6b7280'] };
+    const doOp = async (o, email, extra = {}, msg) => { if (msg && !confirm(msg)) return; try { await api('/api/admin' + dq(), { action: 'access', op: o, email, ...extra }); await reload(); } catch (e) { if (e.status !== 403 || !/Reautenticación/.test(e.message)) alert(e.message); } };
+    body = [h('p', {}, 'Nadie se registra solo: aquí invitas, cambias el alcance o retiras accesos. La persona entra con su cuenta de Google usando el mismo correo.'),
+      h('button', { class: 'primary', onclick: () => userDlg({ congregations: [], role: 'coordinador', admin: false }, reload) }, '+ Invitar persona'),
+      a.users.map((u) => { const [label, color] = STATE[u.state] || [u.state, '#666'];
+        return h('div', { class: 'entry', style: { '--accent': color } },
+          h('b', {}, `${u.name} · `, h('span', { style: { color } }, label), u.admin ? ' · Administrador' : ''),
+          h('small', {}, `${u.email} · ${u.admin ? 'todo el distrito' : u.congregations.map(cname).join(', ') || 'sin congregaciones'} · ${{ coordinador: 'Registrador', publicador: 'Publicador', pastor: 'Pastor' }[u.role] || ''}`),
+          h('small', {}, [u.invited_by && `Invitó: ${u.invited_by}`, u.revoked_by && `Revocó: ${u.revoked_by}`, u.invite_expires_at && u.state !== 'activo' ? `Vence: ${new Date(u.invite_expires_at).toLocaleDateString('es-CL')}` : null].filter(Boolean).join(' · ')),
+          h('div', { class: 'bar' },
+            ['pendiente', 'activo'].includes(u.state) ? h('button', { onclick: () => userDlg({ ...u, existing: true }, reload) }, 'Cambiar rol o alcance') : null,
+            ['pendiente', 'expirado'].includes(u.state) ? h('button', { onclick: () => doOp('resend', u.email) }, 'Reenviar invitación') : null,
+            ['pendiente', 'expirado'].includes(u.state) ? h('button', { onclick: () => doOp('cancel', u.email, {}, '¿Cancelar la invitación de ' + u.email + '?') }, 'Cancelar invitación') : null,
+            u.state === 'activo' ? h('button', { onclick: () => doOp('revoke', u.email, {}, '¿Revocar el acceso de ' + u.name + '? Perderá la sesión de inmediato.') }, 'Revocar acceso') : null,
+            u.state === 'revocado' ? h('button', { onclick: () => doOp('reactivate', u.email, { congregations: u.congregations, role: u.role }) }, 'Volver a invitar') : null)); })];
+  }
   else if (st.adminTab === 'Congregaciones') body = [h('button', { class: 'primary', onclick: () => congDlg({ name: '', color: '#3979dc', kind: 'church' }, reload) }, '+ Nueva congregación'),
     a.congregations.map((g) => h('button', { class: 'entry', style: { '--accent': g.color }, onclick: () => congDlg(g, reload) }, h('b', {}, g.name + (g.archived ? ' (archivada)' : '')), h('small', {}, g.kind === 'church' ? 'Iglesia · ancianos de turno' : 'Grupo · director de grupo')))];
   else if (st.adminTab === 'Integraciones') { const o = location.origin, d = a.district; body = [h('p', {}, 'Direcciones de solo lectura (agenda pública) para calendarios y sistemas externos:'),
@@ -241,18 +258,17 @@ function pastoralDlg(x) {
     field('Notas', h('textarea', { maxlength: 2000, oninput: (e) => (f.notes = e.target.value) }, f.notes || '')), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!f.done, onchange: (e) => (f.done = e.target.checked) }), 'Completado'), err,
     h('footer', { class: 'row' }, f.id ? h('button', { onclick: () => save(true) }, 'Eliminar') : null, h('button', { onclick: close }, 'Cancelar'), h('button', { class: 'primary', onclick: () => save(false) }, 'Guardar')));
 }
-function userDlg(u) {
-  const f = { ...u, congregations: [...(u.congregations || [])] }, err = h('p', { class: 'error', role: 'alert' });
-  const save = async () => { try { const r = await api('/api/admin' + (st.distrito ? '?distrito=' + encodeURIComponent(st.distrito) : ''), f); st.admin = null; close(); render(); } catch (e) { err.textContent = e.message; } };
-  open(h('h2', {}, 'Acceso de usuario'), field('Nombre', h('input', { value: f.name || '', required: true, maxlength: 100, oninput: (e) => (f.name = e.target.value) })),
-    field('Correo', h('input', { type: 'email', value: f.email || '', disabled: !!f.existing, oninput: (e) => (f.email = e.target.value) })),
-    h('fieldset', {}, h('legend', {}, 'Congregaciones que puede editar'), (st.admin?.congregations || []).filter((g) => !g.archived).map((g) =>
+function userDlg(u, done) {
+  const f = { ...u, congregations: [...(u.congregations || [])], role: u.role || 'coordinador' }, err = h('p', { class: 'error', role: 'alert' });
+  const save = async () => { try { await api('/api/admin' + (st.distrito ? '?distrito=' + encodeURIComponent(st.distrito) : ''), { action: 'access', op: f.existing ? 'update' : 'invite', email: f.email, name: f.name, role: f.role, admin: !!f.admin, congregations: f.admin ? [] : f.congregations, ver: f.existing ? f.ver : undefined }); close(); await done(); } catch (e) { err.textContent = e.message; } };
+  open(h('h2', {}, f.existing ? 'Cambiar rol o alcance' : 'Invitar persona'), field('Nombre', h('input', { value: f.name || '', required: true, maxlength: 100, oninput: (e) => (f.name = e.target.value) })),
+    field('Correo de Google', h('input', { type: 'email', value: f.email || '', disabled: !!f.existing, oninput: (e) => (f.email = e.target.value) })),
+    field('Rol', h('select', { onchange: (e) => (f.role = e.target.value) }, [['coordinador', 'Registrador (crea borradores)'], ['publicador', 'Publicador (crea y publica)'], ['pastor', 'Pastor (recibe excepciones)']].map(([v, n]) => h('option', { value: v, selected: f.role === v }, n)))),
+    h('fieldset', {}, h('legend', {}, 'Congregaciones'), (st.admin?.congregations || []).filter((g) => !g.archived).map((g) =>
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.congregations.includes(g.id), onchange: (e) => { f.congregations = e.target.checked ? [...f.congregations, g.id] : f.congregations.filter((x) => x !== g.id); } }), g.name))),
-    field('Rol en esas congregaciones', h('select', { onchange: (e) => (f.role = e.target.value) }, [['coordinador', 'Coordinador (edita)'], ['publicador', 'Publicador (edita y publica)'], ['pastor', 'Pastor (recibe excepciones)']].map(([v, n]) => h('option', { value: v, selected: (f.role || 'coordinador') === v }, n)))),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!f.admin, onchange: (e) => (f.admin = e.target.checked) }), 'Administrador del distrito (gestiona usuarios y congregaciones)'),
-    field('Acceso', h('select', { onchange: (e) => (f.status = e.target.value) }, ['Activo', 'Suspendido', 'Revocado'].map((s) => h('option', { selected: f.status === s }, s)))),
-    h('small', {}, 'Ingresa con su cuenta de Google: el correo debe coincidir. Suspender o revocar cierra sus sesiones y deja solo la vista pública.'), err,
-    h('footer', { class: 'row' }, h('button', { onclick: close }, 'Cancelar'), h('button', { class: 'primary', onclick: save }, 'Guardar acceso')));
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!f.admin, onchange: (e) => (f.admin = e.target.checked) }), 'Administrador del distrito (gestiona accesos y congregaciones)'),
+    h('small', {}, 'No se envía ningún correo: avísale a la persona que entre con su cuenta de Google. La invitación vence en 7 días. Cada cambio queda en el historial.'), err,
+    h('footer', { class: 'row' }, h('button', { onclick: close }, 'Cancelar'), h('button', { class: 'primary', onclick: save }, f.existing ? 'Guardar' : 'Invitar')));
 }
 function congDlg(g, done) {
   const f = { action: 'cong', ...g }, err = h('p', { class: 'error', role: 'alert' });

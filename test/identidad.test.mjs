@@ -38,16 +38,14 @@ test('ID3 el flujo es de un solo uso: repetir el callback o alterar el state fal
   assert.equal((await fetch(a2.headers.get('location').replace(/state=[^&]+/, 'state=falso'), { redirect: 'manual' })).status, 400, 'state alterado');
 });
 
-test('ID4 suspender o revocar cierra la sesión al instante; reactivar no la resucita', async () => {
+test('ID4 revocar cierra la sesión al instante; reactivar no la resucita (hay que aceptar de nuevo)', async () => {
   const adm = await user('adm@t.test', { admin: true });
   const u = await user('temp@t.test', { congs: [0] });
   assert.equal((await call('/api/data', { kind: 'event', c: 0, date: '2026-12-24', title: 'antes' }, u.cookie)).status, 200);
-  const cur = (await call('/api/admin', null, adm.cookie)).json.users.find((x) => x.email === 'temp@t.test');
-  assert.equal((await call('/api/admin', { ...cur, status: 'Suspendido', congregations: [0] }, adm.cookie)).status, 200);
+  assert.equal((await call('/api/admin', { action: 'access', op: 'revoke', email: 'temp@t.test' }, adm.cookie)).status, 200);
   assert.equal((await call('/api/data', { kind: 'event', c: 0, date: '2026-12-24', title: 'después' }, u.cookie)).status, 401);
-  assert.equal((await signIn('temp@t.test')).status, 403, 'suspendido no puede iniciar sesión');
-  const cur2 = (await call('/api/admin', null, adm.cookie)).json.users.find((x) => x.email === 'temp@t.test');
-  await call('/api/admin', { ...cur2, status: 'Activo', congregations: [0] }, adm.cookie);
+  assert.equal((await signIn('temp@t.test')).status, 403, 'revocado no puede iniciar sesión');
+  assert.equal((await call('/api/admin', { action: 'access', op: 'reactivate', email: 'temp@t.test', congregations: [0] }, adm.cookie)).status, 200);
   assert.equal((await call('/api/data', { kind: 'event', c: 0, date: '2026-12-24', title: 'viejo' }, u.cookie)).status, 401, 'la sesión revocada no vuelve');
 });
 

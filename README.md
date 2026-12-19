@@ -1,27 +1,30 @@
-# PastoralIA (reconstrucción)
+# PastoralIA
 
-Reconstrucción de la agenda distrital Valdivia Sur a partir del comportamiento observado de la app original. Node ≥ 24, **sin dependencias** (`node:sqlite`), sin `node_modules`.
+Agenda y coordinación para distritos de iglesias. Node ≥ 24 · PostgreSQL · ingreso con Google (OpenID Connect) · sin framework de front.
 
 ```bash
-node seed.mjs      # datos FICTICIOS + admin admin@pastoralia.test (imprime código de invitación)
-node server.mjs    # http://localhost:3000   (PORT, PASTORALIA_DB para cambiar)
-npm test           # 7 pruebas: API pública, permisos por congregación, 409, invitaciones, agenda privada, TOTP (vector RFC 6238), PDF, límite de intentos, recepción
+npm install
+npm test                      # 36 pruebas sobre Postgres real (PGlite) + OIDC simulado con tokens firmados
+node test/e2e-movil.mjs       # recorrido completo en Chrome, viewport 390×844 (requiere Chrome)
+DATABASE_URL=postgres://… npm start   # sin DATABASE_URL arranca con PGlite en memoria (solo desarrollo)
 ```
 
-Ingresar: correo + código de invitación + contraseña nueva (10+ caracteres), la primera vez.
+## Variables de entorno
+| Variable | Para qué |
+|---|---|
+| `DATABASE_URL` | PostgreSQL (Railway, etc.). `PGSSL=1` si el proveedor exige TLS |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PUBLIC_URL` | Ingreso con Google. Sin ellas la app es solo de lectura |
+| `GOOGLE_ALLOWED_HD` | (opcional) dominios de Google Workspace permitidos, separados por coma |
+| `BOOTSTRAP_ADMIN_EMAIL` | Primer administrador: solo se usa si no hay usuarios; entra con su cuenta de Google |
+| `BOOTSTRAP_DISTRICT_SLUG/NAME` | Distrito inicial (por defecto `valdivia-sur`) |
 
-## Qué replica del original
-Agenda semanal con tarjetas por congregación (ancianos en 0–1, director en 2–3), predicaciones/actividades, calendario mensual, directorio, compartir (enlace + PNG + PDF vía imprimir), edición por congregación con versión (`ver`) y 409, papelera con recuperar, historial, usuarios (Activo/Suspendido/Revocado), agenda pastoral privada con cruces, casillas «Mostrar teléfono/foto en la agenda pública».
+Redirect URI a registrar en Google Cloud: `<PUBLIC_URL>/auth/callback`.
 
-## Diferencias deliberadas
-- La URL (`semana`, `iglesia`, `vista`) se aplica antes de pintar; hay estados Cargando / vacío / error con Reintentar.
-- Login propio con invitación de un solo uso en vez de «Ingresar con ChatGPT» (reemplazable por un proveedor con 2FA).
-- `/api/data` público no emite `deleted` ni flags; teléfono/foto solo si la persona los publica.
+## Dónde mirar
+- `docs/MER.md` — modelo entidad–relación y reglas impuestas por la base.
+- `db/migrations/` — esquema versionado (`npm run migrate`).
+- `docs/ENTREGA.md` — matriz de las 38 historias antes/después, evidencia, límites y siguiente bloqueo.
+- `src/tools/import.mjs` (importación **en seco** por defecto) · `src/tools/backup.mjs` (respaldo y restauración en base vacía).
 
-## Operación
-- `PASTORALIA_REQUIRE_2FA` (por defecto activo): sin TOTP la sesión no puede editar; el diálogo de activación aparece al ingresar.
-- `node import.mjs export.json` importa un export del original; `node backup.mjs` respalda; `docker build` + volumen `/data` para desplegar (poner HTTPS delante, `NODE_ENV=production` marca la cookie `Secure`).
-- PDF en servidor: `/informativo.pdf?semana=YYYY-MM-DD&iglesia=N`.
-
-## Pendiente
-Cargar datos reales con `import.mjs`, elegir hosting/dominio y prueba manual en móvil real.
+## Identidad y MFA — límite que importa
+La aplicación **no guarda contraseñas ni implementa segundo factor**: lo hace Google. Para acciones críticas (publicar, administrar accesos) exige una autenticación reciente (≤ 15 min; `prompt=login` + `max_age`). Una cuenta personal de Google **no puede obligarse** a tener verificación en dos pasos desde esta aplicación; para garantizarlo hay que usar Google Workspace con 2SV obligatorio y `GOOGLE_ALLOWED_HD`.

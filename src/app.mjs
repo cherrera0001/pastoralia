@@ -44,7 +44,7 @@ export function createApp(db, { now = () => Date.now(), authConfig = null } = {}
       // ---------- identidad ----------
       if (p === '/auth/login' && req.method === 'GET') {
         if (!auth) return send(503, { error: 'ingreso no configurado (faltan credenciales de Google)' });
-        res.writeHead(302, { location: await auth.startLogin() }); return res.end();
+        res.writeHead(302, { location: await auth.startLogin({ reauth: url.searchParams.get('reauth') === '1' }) }); return res.end();
       }
       if (p === '/auth/callback' && req.method === 'GET') {
         if (!auth) return send(503, { error: 'ingreso no configurado' });
@@ -91,6 +91,7 @@ export function createApp(db, { now = () => Date.now(), authConfig = null } = {}
         const b = await body(), c = Number(b.congregation), g = await core.cong(c);
         if (!g) return send(404, { error: 'congregación no existe' });
         if (!(await canPublish(u, c))) return send(403, { error: 'sin permiso para publicar' });
+        if (!core.isFresh(u)) return send(403, { error: 'reauth_required', url: '/auth/login?reauth=1' }); // publicar exige verificación reciente (Google)
         if (!['publish', 'revert', 'withdraw'].includes(b.action)) return send(400, { error: 'acción inválida' });
         const r = await core.publishSnapshot(c, u, b.action, b.action === 'revert' ? Number(b.rev) : null);
         if (!r) return send(404, { error: 'revisión no existe' });
@@ -179,6 +180,7 @@ export function createApp(db, { now = () => Date.now(), authConfig = null } = {}
         else scope = await one('SELECT * FROM district WHERE id=$1', [u.district_id]);
         if (!scope) return send(404, { error: 'distrito no existe' });
         if (req.method === 'POST') {
+          if (!core.isFresh(u)) return send(403, { error: 'reauth_required', url: '/auth/login?reauth=1' }); // administrar accesos exige verificación reciente
           const b = await body();
           if (b.restore) { const [c, o] = await core.saveItem(u, b); return send(c, o); }
           if (b.action === 'district') {
@@ -200,33 +202,14 @@ export function createApp(db, { now = () => Date.now(), authConfig = null } = {}
             if (b.archived && !g.archived) await core.publishSnapshot(g.id, u, 'withdraw'); // archivar retira lo público con el mismo contrato
             await audit(u, b.archived ? 'Archivó congregación' : 'Editó congregación', name, scope.id); return send(200, {});
           }
-          // alta / edición de usuario (el acceso real lo da Google; aquí solo se registra quién puede entrar y con qué alcance)
-          const email = String(b.email || '').trim().toLowerCase();
-          if (!/^\S+@\S+\.\S+$/.test(email) || !['Activo', 'Suspendido', 'Revocado'].includes(b.status) || !String(b.name || '').trim()) return send(400, { error: 'datos inválidos' });
-          const ids = [...new Set((b.congregations || []).map(Number))];
-          for (const id of ids) { const g = await core.cong(id); if (!g || g.district_id !== scope.id) return send(400, { error: 'congregación fuera del distrito' }); }
-          const role = ['coordinador', 'publicador', 'pastor'].includes(b.role) ? b.role : 'coordinador';
-          const cur = await one('SELECT * FROM app_user WHERE lower(email)=$1', [email]);
-          if (cur && cur.district_id !== scope.id && !u.is_super) return send(403, { error: 'usuario de otro distrito' });
-          if (cur && cur.version !== b.ver) return send(409, { error: 'cambió' });
-          if (cur && cur.id === u.id && !b.admin && !u.is_super) return send(400, { error: 'no puedes quitarte tu propio rol de administrador' });
-          try {
-            await db.tx(async (t) => {
-              let id;
-              if (!cur) id = (await t.query('INSERT INTO app_user(district_id,email,name,status,is_admin) VALUES($1,$2,$3,$4,$5) RETURNING id', [scope.id, email, String(b.name).slice(0, 100), b.status, !!b.admin]))[0].id;
-              else { id = cur.id; await t.query('UPDATE app_user SET name=$1,status=$2,is_admin=$3,version=version+1 WHERE id=$4', [String(b.name).slice(0, 100), b.status, !!b.admin, id]); }
-              await t.query('DELETE FROM membership WHERE user_id=$1', [id]);
-              for (const cid of ids) await t.query('INSERT INTO membership(user_id,congregation_id,role) VALUES($1,$2,$3)', [id, cid, role]);
-              if (b.status !== 'Activo') await t.query('DELETE FROM session WHERE user_id=$1', [id]); // revoca sesiones al instante
-              await audit(u, cur ? 'Cambió acceso' : 'Registró acceso', email, scope.id, t);
-            });
-          } catch (e) { if (e.code === '23505') return send(409, { error: 'ese correo ya está registrado' }); throw e; }
-          return send(200, {});
+          if (b.action === 'access') { const [c, o] = await core.accessOp(u, scope, b); return send(c, o); }
+          return send(400, { error: 'acción desconocida' });
         }
-        const users = (await db.query(`SELECT u.id,u.email,u.name,u.status,u.version ver,u.is_admin admin,u.is_super super,u.last_login_at,
+        const users = (await db.query(`SELECT u.id,u.email,u.name,u.status,u.status AS raw_status,u.invite_expires_at,u.invited_at,u.accepted_at,u.revoked_at,u.version ver,u.is_admin admin,u.is_super super,u.last_login_at,
+            (SELECT email FROM app_user x WHERE x.id=u.invited_by) invited_by, (SELECT email FROM app_user x WHERE x.id=u.revoked_by) revoked_by,
             COALESCE((SELECT array_agg(DISTINCT congregation_id) FROM membership m WHERE m.user_id=u.id),'{}') congregations,
             (SELECT min(role) FROM membership m WHERE m.user_id=u.id) role FROM app_user u WHERE u.district_id=$1 ORDER BY u.name`, [scope.id]))
-          .map((r) => ({ ...r, position: r.admin ? 'Administrador' : (r.role || 'Sin congregación') }));
+          .map((r) => ({ ...r, state: core.accessState(r), position: r.admin ? 'Administrador' : (r.role || 'Sin congregación') }));
         return send(200, {
           district: scope.slug, districts: u.is_super ? await db.query('SELECT slug,name,org FROM district ORDER BY id') : undefined,
           congregations: await db.query('SELECT * FROM congregation WHERE district_id=$1 ORDER BY id', [scope.id]), users,

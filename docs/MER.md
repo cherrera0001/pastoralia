@@ -25,9 +25,9 @@ erDiagram
 
   district { int id PK  text slug UK  text name  text org }
   congregation { int id PK  int district_id FK  text name  text color  text kind "church|group"  bool archived }
-  app_user { int id PK  int district_id FK  text email UK "lower()"  text name  text status  bool is_admin  bool is_super  text google_sub UK  int version }
+  app_user { int id PK  int district_id FK  text email UK "lower()"  text name  text status "Pendiente|Activo|Suspendido|Revocado"  bool is_admin  bool is_super  text google_sub UK  int invited_by FK  timestamptz invite_expires_at  timestamptz accepted_at  int revoked_by FK  timestamptz revoked_at  int version }
   membership { int user_id PK,FK  int congregation_id PK,FK  text role PK "coordinador|publicador|pastor" }
-  session { text token_hash PK  int user_id FK  timestamptz expires_at }
+  session { text token_hash PK  int user_id FK  timestamptz expires_at  timestamptz auth_at }
   oidc_flow { text state PK  text verifier  text nonce }
   agenda_item { uuid id PK  int congregation_id FK  text kind  date date  date end_date  text time  text title  text who  uuid ref_item_id FK  jsonb team  bool publish_phone  int phone_decided_by FK  int version  timestamptz deleted_at }
   publication { int id PK  int congregation_id FK  int rev "UK con congregación"  text action "publish|revert|withdraw"  int actor_id FK  jsonb snapshot }
@@ -49,10 +49,12 @@ erDiagram
 | Usuario de distrito siempre pertenece a un distrito | `CHECK (is_super OR district_id IS NOT NULL)` |
 | Fechas coherentes y horas válidas | `CHECK` en `agenda_item` |
 | La historia de publicación no se reescribe | solo `INSERT` en `publication`; `UNIQUE (congregation_id, rev)` |
+| Estados de acceso: pendiente → activo (acepta al entrar con Google) · expirado (vence a los 7 días, se reenvía) · revocado | columnas `invite_expires_at`, `revoked_*` (migración 002) |
+| El distrito conserva al menos un administrador activo | regla de servidor `accessOp` (probada: R1) |
 | El contacto no sale sin decisión registrada | columnas `*_decided_by` + proyección (probado) |
 
 ## Aislamiento entre distritos
 Todo registro se liga a un distrito por `congregation_id → congregation.district_id`. La API filtra por ese vínculo en cada consulta y las pruebas verifican lectura, escritura, publicación e historial cruzados. Siguiente nivel de defensa (pendiente): *Row Level Security* de Postgres.
 
 ## Identidad
-No hay contraseñas, invitaciones ni segundo factor propios. Ingreso con **Google (OpenID Connect, código + PKCE)**: el administrador registra el correo en `app_user`; en el primer ingreso se enlaza `google_sub`. El segundo factor lo exige la cuenta de Google (en Google Workspace lo impone la administración del dominio; en cuentas personales no puede forzarse desde la aplicación).
+No hay contraseñas ni segundo factor propios. Ingreso con **Google (OpenID Connect, código + PKCE)**: el administrador **invita** (fila `Pendiente` con vencimiento); no hay autorregistro; en el primer ingreso se enlaza `google_sub`. El segundo factor lo exige la cuenta de Google (en Google Workspace lo impone la administración del dominio; en cuentas personales no puede forzarse desde la aplicación).
