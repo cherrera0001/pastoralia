@@ -1,0 +1,45 @@
+:root{--ink:#152c49;--blue:#215fc4;--pale:#eaf2ff;--bg:#f5f7fb;--mut:#60728a;--line:#e1e7ef}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 Inter,'Segoe UI',Arial,sans-serif;-webkit-font-smoothing:antialiased;background:var(--bg);color:var(--ink)}
+header{display:flex;justify-content:space-between;align-items:center;padding:.8rem 1rem;background:#fff;border-bottom:1px solid var(--line);gap:.5rem;flex-wrap:wrap}
+h1{margin:0;font-size:1.2rem}h1 small{display:block;font-size:.75rem;color:var(--mut);font-weight:400}
+nav{display:flex;gap:.25rem;overflow-x:auto;padding:.5rem 1rem;background:#fff;border-bottom:1px solid var(--line)}
+nav button{border:0;background:none;padding:.5rem .8rem;border-radius:8px;font:inherit;cursor:pointer;white-space:nowrap}
+nav button[aria-selected=true]{background:var(--ink);color:#fff}
+main{max-width:980px;margin:0 auto;padding:1rem}
+button,.btn{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:.45rem .8rem;cursor:pointer}
+button.primary{background:var(--ink);color:#fff;border-color:var(--ink)}button:disabled{opacity:.5;cursor:not-allowed}
+.bar{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.5rem 0}.grow{flex:1}
+.chips button[aria-pressed=true]{border-color:var(--accent,#000);box-shadow:inset 0 0 0 1px var(--accent,#000);font-weight:600}
+.banner{background:#fff;border:1px solid var(--line);border-radius:12px;padding:1rem;margin:.5rem 0}
+.eyebrow{font-size:.75rem;text-transform:uppercase;color:var(--mut);letter-spacing:.04em}
+.banner h2{margin:.2rem 0}
+.duties{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.6rem}
+.duty{background:#fff;border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:10px;padding:.7rem}
+.duty h3{margin:0 0 .4rem;font-size:1rem}.duty small{color:var(--mut)}
+.person{display:flex;gap:.5rem;align-items:center;margin:.3rem 0}
+.person img,.avatar{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#dde3ee}
+.vacancy{color:var(--mut);font-style:italic}
+.day h3{margin:1rem 0 .3rem;font-size:.95rem;color:var(--mut)}
+.entry{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:.55rem .7rem;margin:.3rem 0}
+.entry small{color:var(--mut);display:block}
+.state{padding:2rem;text-align:center;color:var(--mut)}.error{color:#b42318}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}.cal .h{font-size:.75rem;text-align:center;color:var(--mut)}
+.cal .cell{background:#fff;min-height:74px;padding:3px;border-radius:6px;font-size:.72rem;overflow:hidden;cursor:pointer}
+.cal .cell b{display:block}.cal .out{opacity:.4}.cal .today{outline:2px solid var(--ink)}
+.dot{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid var(--accent);padding-left:3px;margin-top:2px}
+dialog{border:0;border-radius:14px;padding:1rem;width:min(520px,94vw);box-shadow:0 10px 40px #0004}
+dialog::backdrop{background:#0006}dialog h2{margin-top:0}
+label{display:block;margin:.5rem 0;font-size:.85rem;color:var(--mut)}
+input,select,textarea{width:100%;font:inherit;padding:.45rem;border:1px solid var(--line);border-radius:8px;color:var(--ink)}
+label.check{display:flex;gap:.5rem;align-items:center}label.check input{width:auto}
+footer.row{display:flex;gap:.5rem;justify-content:flex-end;margin-top:1rem}
+@media print{header,nav,.bar,.tools,button{display:none!important}body{background:#fff}}
+
+header .brand{display:flex;align-items:center;gap:.7rem}header .brand img.wide{height:40px;width:auto}header .brand img.sq{height:40px;width:40px;object-fit:contain}
+.banner{background:#e2eefb url(/rios.webp) 50%/cover no-repeat;border:0;border-radius:20px;min-height:176px;padding:27px 32px}
+.banner h2{letter-spacing:-1px;color:#112f52;font-size:clamp(28px,3vw,42px);font-weight:650}
+button.primary,.btn.primary{background:var(--blue);border-color:var(--blue)}
+nav button[aria-selected=true]{background:var(--blue)}
+.duty,.entry,.cal .cell{border-radius:14px}
+.btn{display:inline-block;text-decoration:none;color:var(--ink)}
+a{color:var(--blue)}

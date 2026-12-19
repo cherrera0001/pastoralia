@@ -1,0 +1,6 @@
+data.db*
+backup-*.db
+node_modules
+.admin-invite.txt
+server.log
+.env
