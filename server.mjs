@@ -337,5 +337,10 @@ export function createApp(db) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3000);
-  createApp(openDb()).listen(port, () => console.log(`PastoralIA en http://localhost:${port}`));
+  const db0 = openDb();
+  // Primer arranque: crea el administrador de plataforma si no hay usuarios (correo e invitación por variables de entorno)
+  const be = process.env.BOOTSTRAP_ADMIN_EMAIL, bi = process.env.BOOTSTRAP_ADMIN_INVITE;
+  if (be && bi && !db0.prepare('SELECT 1 FROM users').get())
+    db0.prepare("INSERT INTO users(email,name,church,position,status,admin,super,invite,district) VALUES(?,?,?,?,?,1,1,?,'valdivia-sur')").run(be.toLowerCase(), 'Administrador', null, 'Administrador', 'Activo', bi);
+  createApp(db0).listen(port, '0.0.0.0', () => console.log(`PastoralIA en http://localhost:${port}`));
 }
