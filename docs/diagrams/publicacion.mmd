@@ -1,0 +1,7 @@
+stateDiagram-v2
+  [*] --> Borrador: crear/editar (Registrador)
+  Borrador --> Publicada: publicar (Publicador) → nueva revisión
+  Publicada --> Borrador: editar (la revisión vigente NO cambia)
+  Publicada --> Publicada: revertir a revisión N → NUEVA revisión
+  Publicada --> Retirada: retirar / archivar congregación → NUEVA revisión
+  Retirada --> Publicada: publicar

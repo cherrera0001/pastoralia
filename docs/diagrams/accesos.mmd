@@ -1,0 +1,8 @@
+stateDiagram-v2
+  [*] --> Pendiente: administrador invita (vence en 7 días)
+  Pendiente --> Activo: la persona entra con Google usando el mismo correo
+  Pendiente --> Expirada: pasan 7 días
+  Expirada --> Pendiente: reenviar
+  Pendiente --> Revocado: cancelar invitación
+  Activo --> Revocado: revocar (corta sesiones abiertas)
+  Revocado --> Pendiente: volver a invitar

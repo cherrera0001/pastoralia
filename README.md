@@ -1,5 +1,7 @@
 # PastoralIA
 
+> **Autor material del proyecto: Pastor Rodrigo Peña** (Distrito Valdivia Sur, Iglesia Adventista del Séptimo Día). Ver [`AUTHORS.md`](AUTHORS.md). Licencia: aún no definida por el autor (todos los derechos reservados).
+
 Agenda y coordinación para distritos de iglesias. Node ≥ 24 · PostgreSQL · ingreso con Google (OpenID Connect) · sin framework de front.
 
 ```bash
@@ -19,6 +21,22 @@ DATABASE_URL=postgres://… npm start   # sin DATABASE_URL arranca con PGlite en
 | `BOOTSTRAP_DISTRICT_SLUG/NAME` | Distrito inicial (por defecto `valdivia-sur`) |
 
 Redirect URI a registrar en Google Cloud: `<PUBLIC_URL>/auth/callback`.
+
+## Qué es
+Plataforma multi-distrito para publicar una agenda confiable y coordinar responsables: la comunidad ve lo **publicado**; el equipo trabaja en un **borrador**; un **publicador** autorizado publica; si alguien rechaza o no responde, la coordinación consigue un **reemplazo** y el pastor solo ve las **excepciones** sin resolver. Accesos por **invitación** con Google, sin autorregistro.
+
+## Documentación
+| Documento | Contenido |
+|---|---|
+| [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | componentes y diagramas de estado (publicación, reemplazo, accesos) |
+| [`docs/MER.md`](docs/MER.md) · `docs/diagrams/*.svg` | modelo entidad–relación y reglas impuestas por la base |
+| [`docs/API.md`](docs/API.md) | todas las rutas, permisos y errores |
+| [`docs/INFRAESTRUCTURA.md`](docs/INFRAESTRUCTURA.md) | Railway, Postgres, Google OAuth, variables, respaldo, CI |
+| [`docs/ENTREGA.md`](docs/ENTREGA.md) | las 38 historias antes/después, evidencia, límites y siguiente bloqueo |
+| [`docs/spec/`](docs/spec) | especificación SDD v0.1, adenda v0.2 y v0.3 (histórica) |
+
+## Datos
+`db/migrations/` define el esquema. `src/tools/seed-demo.mjs` siembra un distrito **ficticio** para desarrollo. Los datos reales de personas (teléfonos, fotos) **no se versionan** en el repositorio; se cargan con `src/tools/import.mjs` (en seco por defecto) directamente en la base de producción.
 
 ## Dónde mirar
 - `docs/MER.md` — modelo entidad–relación y reglas impuestas por la base.

@@ -1,0 +1,13 @@
+stateDiagram-v2
+  [*] --> Propuesta: coordinador asigna
+  Propuesta --> Aceptada: responsable acepta (único confirmado)
+  Propuesta --> Rechazada: responsable rechaza → abre CASO
+  Propuesta --> Vencida: pasa el plazo (48 h) → abre CASO
+  Aceptada --> Rechazada: renuncia → abre CASO
+  state "Caso de reemplazo" as C {
+    [*] --> Abierto
+    Abierto --> Resuelto: un reemplazo acepta
+    Abierto --> SinCobertura: vence plazo (24 h) sin gestión → UNA excepción al pastor
+    SinCobertura --> Abierto: coordinador propone nuevo reemplazo
+    SinCobertura --> Resuelto: reemplazo acepta (excepción atendida)
+  }

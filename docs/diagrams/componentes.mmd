@@ -1,0 +1,10 @@
+flowchart LR
+  V[Visitante] -->|lectura pública| FE
+  U[Usuario autenticado] --> FE[Front · public/app.js<br/>sin build, móvil primero]
+  FE -->|JSON · cookie HttpOnly| API[Backend · src/app.mjs<br/>rutas, sesión, CSRF]
+  API --> CORE[Núcleo · src/core.mjs<br/>permisos · publicación · reemplazos · accesos]
+  API --> AUTH[Auth · src/auth.mjs<br/>OpenID Connect + PKCE]
+  AUTH <-->|código + id_token| G[(Google)]
+  CORE --> DB[(PostgreSQL<br/>db/migrations)]
+  API -.->|ICS · API v1 · PDF| EXT[Calendarios y sistemas externos]
+  TOOLS[src/tools<br/>import en seco · backup/restore · seed demo] --> DB

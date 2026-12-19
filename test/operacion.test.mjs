@@ -55,3 +55,12 @@ test('OP3 migraciones: idempotentes y el esquema impone las reglas clave', async
   for (const i of ['one_confirmed', 'one_pending', 'one_open_case', 'app_user_email_lower']) assert.ok(idx.includes(i), 'índice ' + i);
   await d.close();
 });
+
+test('OP4 el dataset de demostración es sintético, queda publicado y cumple las restricciones', async () => {
+  const { seedDemo } = await import('../src/tools/seed-demo.mjs');
+  const d = await createDb('memory'); await migrate(d); const r = await seedDemo(d, 'demo');
+  assert.equal(Object.keys(r.congregations).length, 4);
+  const pub = await d.query("SELECT snapshot FROM publication WHERE rev=1"); assert.ok(pub.flatMap((p) => p.snapshot).length >= 8);
+  assert.equal((await d.query("SELECT COUNT(*)::int n FROM agenda_item WHERE phone<>'' OR photo<>''"))[0].n, 0, 'sin teléfonos ni fotos');
+  await d.close();
+});
