@@ -4,3 +4,4 @@ node_modules
 .admin-invite.txt
 server.log
 .env
+.railway-invite.txt
