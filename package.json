@@ -4,5 +4,5 @@
   "type": "module",
   "private": true,
   "engines": { "node": ">=24" },
-  "scripts": { "start": "node server.mjs", "seed": "node seed.mjs", "test": "node --test test/api.test.mjs" }
+  "scripts": { "start": "node server.mjs", "seed": "node seed.mjs", "test": "node --test test/*.test.mjs" }
 }
