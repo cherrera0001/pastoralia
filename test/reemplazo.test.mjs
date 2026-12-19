@@ -52,7 +52,7 @@ test('J1 flujo completo: rechaza -> coordinador consigue reemplazo -> confirma -
   assert.equal((await draftItem(key)).who, '', 'titular que rechazó ya no figura; el reemplazo no está confirmado');
   const [ok1, ok2] = await Promise.all([respond(p3.json.id, true, r3), respond(p3.json.id, true, r3)]);
   assert.deepEqual([ok1.status, ok2.status], [200, 200]);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM assignments WHERE item_key=? AND status='aceptada'").get(key).n, 1, 'un único confirmado');
+  assert.equal((await db.query("SELECT COUNT(*)::int n FROM assignment WHERE item_id=$1 AND status='aceptada'", [key]))[0].n, 1, 'un único confirmado');
   assert.equal((await cases()).find((c) => c.id === caso.id).status, 'resuelto');
   assert.equal((await draftItem(key)).who, 'Responsable Tres');
   // el pastor NO ve excepción: se resolvió en plazo
@@ -83,12 +83,13 @@ test('J2 variante vencida: queda sin cobertura y aparece UNA sola excepción', a
   const p2 = await call(`/api/cases/${caso.id}/replacement`, { assignee: 'r2@t.test' }, coord.cookie); assert.equal(p2.status, 200);
   assert.equal((await call('/api/exceptions', null, pastor.cookie)).json.exceptions.filter((e) => e.item.key === key).length, 0, 'aún dentro de plazo: no escala');
   clock.t += 80 * H; // vence la propuesta y el plazo de resolución
+  for (const x of [coord, coordX, pubA, pastor, r1, r2, r3, adminA, adminB, coordB]) await x.relogin(); // las sesiones duran 12 h
   for (let i = 0; i < 3; i++) { // repetir lecturas no duplica
     const ex = (await call('/api/exceptions', null, pastor.cookie)).json.exceptions.filter((e) => e.item.key === key);
     assert.equal(ex.length, 1, 'una sola excepción (lectura ' + (i + 1) + ')');
     assert.ok(!JSON.stringify(ex).includes('MOTIVO'), 'sin motivos íntimos');
   }
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM exceptions WHERE case_id=?").get(caso.id).n, 1);
+  assert.equal((await db.query('SELECT COUNT(*)::int n FROM exception_alert WHERE case_id=$1', [caso.id]))[0].n, 1);
   assert.equal((await cases()).find((c) => c.id === caso.id).status, 'sin_cobertura');
   assert.equal((await respond(p2.json.id, true, r2)).status, 409, 'propuesta vencida no se puede aceptar');
   assert.equal((await call('/api/exceptions', null, coord.cookie)).status, 403, 'coordinador no es destinatario del escalamiento');
@@ -98,7 +99,7 @@ test('J2 variante vencida: queda sin cobertura y aparece UNA sola excepción', a
   const p3 = await call(`/api/cases/${caso.id}/replacement`, { assignee: 'r3@t.test' }, coord.cookie); assert.equal(p3.status, 200);
   await respond(p3.json.id, true, r3);
   assert.equal((await call('/api/exceptions', null, pastor.cookie)).json.exceptions.filter((e) => e.item.key === key).length, 0);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM exceptions WHERE case_id=?").get(caso.id).n, 1);
+  assert.equal((await db.query('SELECT COUNT(*)::int n FROM exception_alert WHERE case_id=$1', [caso.id]))[0].n, 1);
 });
 
 test('J3 reglas: titular que renuncia deja hueco; edición con versión vieja 409; otro distrito sin acceso', async () => {

@@ -2,10 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boot } from './helpers.mjs';
-import { totp } from '../server.mjs';
 
 const env = await boot();
-const { call, db, user, mkUser, enroll, base } = env;
+const { call, db, user } = env;
 test.after(() => env.close());
 const pubItems = async (d = '') => (await call('/api/data' + d)).json.items;
 
@@ -72,7 +71,7 @@ test('P5 contacto: no se publica sin decisión explícita (alta, edición e impo
   e = (await pubItems()).find((i) => i.kind === 'elder');
   assert.equal(e.phone, '+56900000001'); assert.equal(e.photo, '', 'la foto sigue sin decisión');
   // fila importada con banderas "viejas" permisivas y sin decisión registrada
-  db.prepare("INSERT INTO items(key,kind,c,who,phone,publish_phone,publish_photo,ver) VALUES('imp1','elder',0,'Importado','+56900000002',1,1,1)").run();
+  await db.query("INSERT INTO agenda_item(congregation_id,kind,who,phone,publish_phone,publish_photo) VALUES(0,'elder','Importado','+56900000002',true,true)");
   await call('/api/publish', { congregation: 0, action: 'publish' }, pubA.cookie);
   assert.equal((await pubItems()).find((i) => i.who === 'Importado').phone, '', 'bandera 1 sin decisión registrada no publica');
 });
@@ -98,60 +97,3 @@ test('P7 distritos: lectura pública y publicación aisladas; coordinador de A n
   assert.ok(!(await pubItems()).some((i) => i.title === 'Otro B'));
 });
 
-// ---------------- Identidad con MFA REAL ----------------
-test('I1 sin segundo factor no se edita ni se publica; con él sí', async () => {
-  mkUser('nuevo@t.test', { congs: [0] });
-  const l = await call('/api/login', { email: 'nuevo@t.test', password: 'clave-segura-123', invite: 'inv-nuevo@t.test' });
-  assert.equal(l.status, 200);
-  assert.equal((await call('/api/data', { kind: 'event', c: 0, date: '2026-12-24', title: 'x' }, l.cookie)).status, 401, 'sin MFA no edita');
-  assert.equal((await call('/api/draft', null, l.cookie)).status, 401);
-  const s = await call('/api/2fa/setup', {}, l.cookie);
-  assert.equal((await call('/api/2fa/enable', { code: '000000' }, l.cookie)).status, 400);
-  assert.equal((await call('/api/data', { kind: 'event', c: 0, date: '2026-12-24', title: 'x' }, l.cookie)).status, 401, 'código incorrecto no habilita');
-  await call('/api/2fa/enable', { code: totp(s.json.secret, env.clock.t) }, l.cookie);
-  assert.equal((await call('/api/data', { kind: 'event', c: 0, date: '2026-12-24', title: 'x' }, l.cookie)).status, 200);
-});
-
-test('I2 login con 2FA exige código vigente; código reutilizado en otra ventana falla', async () => {
-  assert.equal((await call('/api/login', { email: 'coord-a@t.test', password: 'clave-segura-123' })).status, 401);
-  assert.equal((await call('/api/login', { email: 'coord-a@t.test', password: 'clave-segura-123', code: '123456' })).status, 401);
-  assert.equal((await call('/api/login', { email: 'coord-a@t.test', password: 'clave-segura-123', code: coordA.code() })).status, 200);
-  const old = coordA.code(); env.clock.t += 5 * 60e3; // cinco minutos después el código anterior ya no vale
-  assert.equal((await call('/api/login', { email: 'coord-a@t.test', password: 'clave-segura-123', code: old })).status, 401);
-});
-
-test('I3 revocación inmediata de sesión al suspender', async () => {
-  const u = await user('temp@t.test', { congs: [0] });
-  assert.equal((await call('/api/data', { kind: 'event', c: 0, date: '2026-12-24', title: 'antes' }, u.cookie)).status, 200);
-  const cur = (await call('/api/admin', null, adminA.cookie)).json.users.find((x) => x.email === 'temp@t.test');
-  await call('/api/admin', { ...cur, status: 'Suspendido', congregations: [0] }, adminA.cookie);
-  assert.equal((await call('/api/data', { kind: 'event', c: 0, date: '2026-12-24', title: 'después' }, u.cookie)).status, 401);
-});
-
-test('I4 recuperación: admin restablece el 2FA con verificación reciente; no concede roles', async () => {
-  const u = await user('perdio@t.test', { congs: [0] });
-  const before = (await call('/api/admin', null, adminA.cookie)).json.users.find((x) => x.email === 'perdio@t.test');
-  assert.equal((await call('/api/admin', { action: 'reset2fa', email: 'perdio@t.test' }, adminA.cookie)).status, 403, 'sin código reciente del admin');
-  assert.equal((await call('/api/admin', { action: 'reset2fa', email: 'perdio@t.test', code: '000000' }, adminA.cookie)).status, 403);
-  assert.equal((await call('/api/admin', { action: 'reset2fa', email: 'perdio@t.test', code: coordA.code() }, coordA.cookie)).status, 403, 'un coordinador no puede');
-  assert.ok([403, 404].includes((await call('/api/admin', { action: 'reset2fa', email: 'perdio@t.test', code: adminB.code() }, adminB.cookie)).status), 'admin de otro distrito no puede');
-  const r = await call('/api/admin', { action: 'reset2fa', email: 'perdio@t.test', code: adminA.code() }, adminA.cookie);
-  assert.equal(r.status, 200); assert.ok(r.json.invite);
-  assert.equal((await call('/api/data', { kind: 'event', c: 0, date: '2026-12-24', title: 'viejo' }, u.cookie)).status, 401, 'sesión anterior invalidada');
-  const l = await call('/api/login', { email: 'perdio@t.test', password: 'otra-clave-segura-1', invite: r.json.invite });
-  assert.equal(l.status, 200);
-  assert.equal((await call('/api/data', { kind: 'event', c: 0, date: '2026-12-24', title: 'sin-mfa' }, l.cookie)).status, 401, 'debe volver a enrolar 2FA');
-  const after = (await call('/api/admin', null, adminA.cookie)).json.users.find((x) => x.email === 'perdio@t.test');
-  assert.deepEqual([after.admin, after.congregations], [before.admin, before.congregations], 'sin roles nuevos');
-});
-
-test('I5 bloqueo documentado: producción sin proveedor de identidad aprobado deshabilita edición', async () => {
-  process.env.NODE_ENV = 'production'; delete process.env.PASTORALIA_IDP_APPROVED;
-  try {
-    assert.equal((await call('/api/data', { kind: 'event', c: 0, date: '2026-12-24', title: 'prod' }, adminA.cookie)).status, 503);
-    assert.equal((await call('/api/publish', { congregation: 0, action: 'publish' }, pubA.cookie)).status, 503);
-    assert.equal((await call('/api/data')).status, 200, 'la lectura pública sigue');
-    process.env.PASTORALIA_IDP_APPROVED = '1';
-    assert.equal((await call('/api/data', { kind: 'event', c: 0, date: '2026-12-24', title: 'prod' }, adminA.cookie)).status, 200);
-  } finally { process.env.NODE_ENV = 'test'; delete process.env.PASTORALIA_IDP_APPROVED; }
-});

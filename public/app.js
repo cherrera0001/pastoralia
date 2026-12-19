@@ -27,13 +27,13 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const rangeLabel = (a, b) => (monthStart(a) === monthStart(b) ? Number(a.slice(-2)) : fmt(a)) + ' al ' + fmt(b, { day: 'numeric', month: 'long' }) + ' de ' + b.slice(0, 4);
 const overlaps = (i, from, to) => i.date && i.date <= to && (i.kind === 'shift' ? i.end : i.date) >= from;
 
-const st = { data: null, loading: true, error: '', view: 'agenda', pastoral: [], admin: null, adminTab: 'Usuarios' };
+const st = { mode: 'publicado', pending: {}, data: null, loading: true, error: '', view: 'agenda', pastoral: [], admin: null, adminTab: 'Usuarios' };
 const params = new URLSearchParams(location.search);
 // El estado inicial se toma de la URL ANTES de pintar (HU-03/HU-23).
 st.week = monday(/^\d{4}-\d\d-\d\d$/.test(params.get('semana') || '') ? params.get('semana') : '') || '';
 st.church = params.has('iglesia') && Number.isInteger(Number(params.get('iglesia'))) ? Number(params.get('iglesia')) : -1;
 st.distrito = params.get('distrito') || '';
-if (['calendario', 'admin'].includes(params.get('vista'))) st.view = params.get('vista');
+if (['calendario', 'admin', 'asignaciones', 'coordinacion', 'pastor', 'directorio', 'pastoral'].includes(params.get('vista'))) st.view = params.get('vista');
 const syncUrl = () => {
   const p = new URLSearchParams({ vista: st.view === 'agenda' ? 'lectura' : st.view });
   if (st.distrito) p.set('distrito', st.distrito); if (st.week) p.set('semana', st.week); if (st.church >= 0) p.set('iglesia', st.church);
@@ -52,17 +52,21 @@ async function load() {
     st.data = await api('/api/data' + (st.distrito ? '?distrito=' + encodeURIComponent(st.distrito) : ''));
     COLORS.length = 0; NAMES.length = 0; for (const k of Object.keys(KINDS)) delete KINDS[k];
     for (const g of st.data.congs) { COLORS[g.id] = g.color; NAMES[g.id] = g.name; KINDS[g.id] = g.kind; }
+    if (me() && st.mode === 'borrador') { // el borrador solo existe para quien puede editar; lo público no cambia hasta publicar
+      const d = await api('/api/draft' + (st.distrito ? '?distrito=' + encodeURIComponent(st.distrito) : '')); const ed = new Set(me().edit);
+      st.data.items = [...st.data.items.filter((i) => !ed.has(i.c)), ...d.items]; st.pending = d.pending;
+    }
     if (st.church >= 0 && !(st.church in KINDS)) st.church = -1; // iglesia inexistente en este distrito
     document.title = 'PastoralIA · ' + st.data.district.name; $('#dname').textContent = st.data.district.name.replace(/^Distrito /, '');
     if (!st.week || !/^\d{4}/.test(st.week) || st.week === 'NaN-NaN-NaN') st.week = monday(st.data.today);
     if (st.data.me) st.pastoral = await api('/api/pastoral').catch(() => []);
   } catch { st.error = 'No se pudo cargar la agenda.'; }
   st.loading = false; render();
-  if (st.data?.needs2fa && !dlg.open) enrollDlg();
 }
 
 const me = () => st.data?.me;
-const canEdit = (c) => !!me() && !KINDS_ARCHIVED(c) && (me().super || me().admin || (me().memberships || []).includes(c));
+const canEdit = (c) => !!me() && !KINDS_ARCHIVED(c) && (me().edit || []).includes(c);
+const canPublish = (c) => !!me() && (me().publish || []).includes(c);
 const KINDS_ARCHIVED = (c) => !!st.data?.congs.find((g) => g.id === c)?.archived;
 const churches = () => NAMES; // arreglo disperso indexado por id de congregación
 const activeCongs = () => (st.data?.congs || []).filter((g) => !g.archived);
@@ -76,7 +80,7 @@ function person(x) {
 function entry(i, onclick) {
   const t = i.kind === 'talk' ? i.who : i.title;
   return h('button', { class: 'entry', style: { '--accent': COLORS[i.c] ?? '#999' }, onclick },
-    h('b', {}, t), h('small', {}, [i.time, churches()[i.c], i.kind === 'event' ? i.who : i.title].filter(Boolean).join(' · ')));
+    h('b', {}, t || 'Sin asignar'), h('small', {}, [i.time, churches()[i.c], i.kind === 'event' ? i.who : i.title, i.cover === 'sin_cubrir' ? '⚠ Sin cubrir' : i.cover === 'pendiente' ? 'Confirmación pendiente' : null].filter(Boolean).join(' · ')));
 }
 function churchFilter() {
   return h('div', { class: 'bar chips' }, h('button', { 'aria-pressed': st.church === -1, onclick: () => setChurch(-1) }, 'Todo el distrito'),
@@ -107,10 +111,15 @@ function agenda() {
   });
   const list = items.filter((i) => ['talk', 'event'].includes(i.kind) && overlaps(i, from, to)).sort((a, b) => (a.date + (a.time || '99')).localeCompare(b.date + (b.time || '99')));
   const days = new Map(); for (const i of list) (days.get(i.date) || days.set(i.date, []).get(i.date)).push(i);
+  const publishBar = !me() || !me().edit.length ? null : h('div', { class: 'banner', style: { minHeight: 0, padding: '12px 16px', background: st.mode === 'borrador' ? '#fff4e0' : '#eaf2ff' } },
+    h('div', { class: 'bar' }, h('b', {}, st.mode === 'borrador' ? 'Estás viendo el BORRADOR (no es lo que ve la comunidad)' : 'Estás viendo lo PUBLICADO'),
+      h('button', { onclick: async () => { st.mode = st.mode === 'borrador' ? 'publicado' : 'borrador'; await load(); } }, st.mode === 'borrador' ? 'Ver publicado' : 'Ver borrador y editar'),
+      st.mode === 'borrador' ? visibleChurches().filter(canPublish).map((c) => h('button', { class: 'primary', disabled: !st.pending[c], onclick: () => publishDlg(c) }, (st.pending[c] ? 'Publicar cambios · ' : 'Sin cambios · ') + churches()[c])) : null));
   return h('div', {},
+    publishBar,
     churchFilter(),
     h('section', { class: 'banner' }, h('div', { class: 'eyebrow' }, isNow ? 'Semana actual' : 'Semana seleccionada'), h('h2', {}, rangeLabel(from, to)),
-      h('p', {}, 'Consulta quién está a cargo de cada congregación y revisa las actividades de la semana.'), nav),
+      h('p', {}, 'Consulta quién está a cargo de cada congregación y revisa las actividades de la semana.'), h('small', {}, 'Revisión publicada n.º ' + st.data.rev), nav),
     h('div', { class: 'duties' }, duties),
     h('h2', {}, 'Predicaciones y actividades'),
     days.size ? [...days].map(([d, es]) => h('div', { class: 'day' }, h('h3', {}, cap(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))), es.map((e) => entry(e, () => readDlg(e)))))
@@ -146,6 +155,29 @@ function pastoral() {
     p.length ? p.map((x) => h('button', { class: 'entry', style: { '--accent': '#667085' }, onclick: () => pastoralDlg(x) }, h('b', {}, (x.done ? '✓ ' : '') + x.title), h('small', {}, [fmt(x.date), x.time, x.category].filter(Boolean).join(' · ')))) : h('p', { class: 'state' }, 'Sin compromisos.'));
 }
 
+async function asignaciones() {
+  if (!me()) return h('p', { class: 'state' }, 'Ingresa para ver tus asignaciones.');
+  const { assignments } = await api('/api/assignments');
+  const act = async (id, accept) => { try { await api(`/api/assignments/${id}/respond`, { accept }); } catch (e) { alert(e.message); } render(); };
+  return h('div', {}, h('h2', {}, 'Mis asignaciones'), assignments.length ? assignments.map((a) => h('div', { class: 'entry', style: { '--accent': '#215fc4' } },
+    h('b', {}, a.item.title || a.item.who || 'Actividad'), h('small', {}, [fmt(a.item.date), a.item.time, a.congregation, { propuesta: 'Pendiente de tu respuesta', aceptada: 'Confirmada', rechazada: 'Rechazada', vencida: 'Vencida' }[a.status]].filter(Boolean).join(' · ')),
+    a.status === 'propuesta' ? h('div', { class: 'bar' }, h('button', { class: 'primary', onclick: () => act(a.id, true) }, 'Aceptar'), h('button', { onclick: () => act(a.id, false) }, 'No puedo')) : null,
+    a.status === 'aceptada' ? h('button', { onclick: () => confirm('¿Renunciar a esta asignación?') && act(a.id, false) }, 'Ya no puedo') : null)) : h('p', { class: 'state' }, 'No tienes asignaciones.'));
+}
+async function coordinacion() {
+  if (!me()?.edit?.length) return h('p', { class: 'state' }, 'Acceso restringido.');
+  const { cases } = await api('/api/cases'); const label = { abierto: 'Abierto', resuelto: 'Resuelto', sin_cobertura: 'SIN COBERTURA' };
+  return h('div', {}, h('h2', {}, 'Mesa de coordinación'), cases.length ? cases.map((c) => h('div', { class: 'entry', style: { '--accent': c.status === 'sin_cobertura' ? '#b42318' : '#e18b30' } },
+    h('b', {}, (c.item.title || c.item.who || 'Actividad') + ' · ' + fmt(c.item.date)), h('small', {}, `${c.congregation} · ${label[c.status]}`),
+    c.proposals.map((p) => h('small', {}, `→ ${p.assignee}: ${p.status}`)), c.status !== 'resuelto' ? h('button', { onclick: () => proposeDlg(c) }, 'Proponer reemplazo') : null)) : h('p', { class: 'state' }, 'No hay casos abiertos.'));
+}
+async function pastor() {
+  if (!me()?.pastor?.length && !me()?.admin) return h('p', { class: 'state' }, 'Acceso restringido.');
+  const { exceptions } = await api('/api/exceptions');
+  return h('div', {}, h('h2', {}, 'Hoy para el pastor'), h('p', {}, 'Solo aparece lo que la coordinación no pudo resolver.'), exceptions.length ? exceptions.map((e) => h('div', { class: 'entry', style: { '--accent': '#b42318' } },
+    h('b', {}, (e.item.title || e.item.who || 'Actividad') + ' · ' + fmt(e.item.date)), h('small', {}, e.congregation + ' · ' + e.nextAction),
+    h('button', { onclick: async () => { await api(`/api/exceptions/${e.id}/resolve`, {}); render(); } }, 'Marcar atendida'))) : h('p', { class: 'state' }, 'Nada requiere tu intervención. ✔'));
+}
 async function adminView() {
   if (!me()?.admin) return h('p', { class: 'state' }, 'Acceso restringido.');
   if (!st.admin) { try { st.admin = await api('/api/admin' + (st.distrito ? '?distrito=' + encodeURIComponent(st.distrito) : '')); } catch { return h('p', { class: 'state error' }, 'No se pudo cargar la administración.'); } }
@@ -174,7 +206,7 @@ const field = (label, input) => h('label', {}, label, input);
 function readDlg(e) {
   open(h('h2', {}, KIND[e.kind]), h('p', {}, h('b', {}, e.kind === 'talk' ? e.who : e.title)), h('p', {}, [fmt(e.date, { weekday: 'long', day: 'numeric', month: 'long' }), e.time, churches()[e.c]].filter(Boolean).join(' · ')),
     e.desc ? h('p', {}, e.desc) : null, e.kind === 'event' && e.who ? h('p', {}, 'A cargo: ' + e.who) : null,
-    h('footer', { class: 'row' }, canEdit(e.c) ? h('button', { onclick: () => editDlg(e) }, 'Editar') : null, h('button', { onclick: close }, 'Cerrar')));
+    h('footer', { class: 'row' }, canEdit(e.c) && st.mode === 'borrador' ? [h('button', { onclick: () => editDlg(e) }, 'Editar'), h('button', { onclick: () => assignDlg(e) }, 'Asignar responsable')] : null, h('button', { onclick: close }, 'Cerrar')));
 }
 function editDlg(it) {
   const f = { ...it }; let err = h('p', { class: 'error', role: 'alert' });
@@ -211,14 +243,15 @@ function pastoralDlg(x) {
 }
 function userDlg(u) {
   const f = { ...u, congregations: [...(u.congregations || [])] }, err = h('p', { class: 'error', role: 'alert' });
-  const save = async () => { try { const r = await api('/api/admin' + (st.distrito ? '?distrito=' + encodeURIComponent(st.distrito) : ''), f); st.admin = null; if (r.invite) alert('Código de invitación (entrégalo en persona, se muestra una vez):\n\n' + r.invite); close(); render(); } catch (e) { err.textContent = e.message; } };
+  const save = async () => { try { const r = await api('/api/admin' + (st.distrito ? '?distrito=' + encodeURIComponent(st.distrito) : ''), f); st.admin = null; close(); render(); } catch (e) { err.textContent = e.message; } };
   open(h('h2', {}, 'Acceso de usuario'), field('Nombre', h('input', { value: f.name || '', required: true, maxlength: 100, oninput: (e) => (f.name = e.target.value) })),
     field('Correo', h('input', { type: 'email', value: f.email || '', disabled: !!f.existing, oninput: (e) => (f.email = e.target.value) })),
     h('fieldset', {}, h('legend', {}, 'Congregaciones que puede editar'), (st.admin?.congregations || []).filter((g) => !g.archived).map((g) =>
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.congregations.includes(g.id), onchange: (e) => { f.congregations = e.target.checked ? [...f.congregations, g.id] : f.congregations.filter((x) => x !== g.id); } }), g.name))),
+    field('Rol en esas congregaciones', h('select', { onchange: (e) => (f.role = e.target.value) }, [['coordinador', 'Coordinador (edita)'], ['publicador', 'Publicador (edita y publica)'], ['pastor', 'Pastor (recibe excepciones)']].map(([v, n]) => h('option', { value: v, selected: (f.role || 'coordinador') === v }, n)))),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!f.admin, onchange: (e) => (f.admin = e.target.checked) }), 'Administrador del distrito (gestiona usuarios y congregaciones)'),
     field('Acceso', h('select', { onchange: (e) => (f.status = e.target.value) }, ['Activo', 'Suspendido', 'Revocado'].map((s) => h('option', { selected: f.status === s }, s)))),
-    h('small', {}, 'Suspender o revocar cierra sus sesiones y deja solo la vista pública.'), err,
+    h('small', {}, 'Ingresa con su cuenta de Google: el correo debe coincidir. Suspender o revocar cierra sus sesiones y deja solo la vista pública.'), err,
     h('footer', { class: 'row' }, h('button', { onclick: close }, 'Cancelar'), h('button', { class: 'primary', onclick: save }, 'Guardar acceso')));
 }
 function congDlg(g, done) {
@@ -236,23 +269,6 @@ function distritoDlg(done) {
     field('Organización', h('input', { oninput: (e) => (f.org = e.target.value) })), err,
     h('footer', { class: 'row' }, h('button', { onclick: close }, 'Cancelar'), h('button', { class: 'primary', onclick: async () => { try { await api('/api/admin', f); close(); await done(); } catch (e) { err.textContent = e.message; } } }, 'Crear')));
 }
-function loginDlg() {
-  const f = {}, err = h('p', { class: 'error', role: 'alert' });
-  const go = async () => { try { await api('/api/login', f); close(); await load(); } catch (e) { err.textContent = e.message; } };
-  open(h('h2', {}, 'Ingresar'), field('Correo', h('input', { type: 'email', autocomplete: 'username', oninput: (e) => (f.email = e.target.value) })),
-    field('Contraseña (10+ caracteres)', h('input', { type: 'password', autocomplete: 'current-password', oninput: (e) => (f.password = e.target.value) })),
-    field('Código 2FA (si ya lo activaste)', h('input', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, oninput: (e) => (f.code = e.target.value || undefined) })),
-    field('Código de invitación (solo la primera vez)', h('input', { oninput: (e) => (f.invite = e.target.value || undefined) })), err,
-    h('footer', { class: 'row' }, h('button', { onclick: close }, 'Cancelar'), h('button', { class: 'primary', onclick: go }, 'Entrar')));
-}
-async function enrollDlg() {
-  const err = h('p', { class: 'error', role: 'alert' }); let code = '';
-  let s; try { s = await api('/api/2fa/setup', {}); } catch (e) { return open(h('h2', {}, 'Segundo factor'), h('p', { class: 'error' }, e.message), h('footer', { class: 'row' }, h('button', { onclick: close }, 'Cerrar'))); }
-  open(h('h2', {}, 'Activa tu segundo factor'), h('p', {}, 'Para editar necesitas un código de Google Authenticator (o similar). Agrega una cuenta con «Ingresar clave de configuración» y escribe esta clave:'),
-    h('input', { readonly: true, value: s.secret, onfocus: (e) => e.target.select() }), h('p', {}, h('a', { href: s.uri }, 'Abrir en la app autenticadora')),
-    field('Código de 6 dígitos', h('input', { inputmode: 'numeric', maxlength: 6, autocomplete: 'one-time-code', oninput: (e) => (code = e.target.value) })), err,
-    h('footer', { class: 'row' }, h('button', { onclick: close }, 'Después'), h('button', { class: 'primary', onclick: async () => { try { await api('/api/2fa/enable', { code }); close(); await load(); } catch (e) { err.textContent = e.message; } } }, 'Activar')));
-}
 function receptionDlg(c, date, cur) {
   const f = cur ? { ...cur, team: (cur.team || []).map((m) => ({ ...m })) } : { kind: 'reception', c, date, team: [] }; const list = h('div');
   const draw = () => list.replaceChildren(...f.team.map((m, i) => h('div', { class: 'bar' }, h('select', { onchange: (e) => (m.role = e.target.value) }, ['Diácono', 'Diaconisa'].map((r) => h('option', { selected: m.role === r }, r))),
@@ -263,9 +279,31 @@ function receptionDlg(c, date, cur) {
     h('button', { onclick: () => { f.team.push({ role: 'Diácono', name: '', phone: '' }); draw(); } }, '+ Agregar'), err,
     h('footer', { class: 'row' }, h('button', { onclick: close }, 'Cancelar'), h('button', { class: 'primary', onclick: async () => { try { f.team = f.team.filter((m) => m.name.trim()); await api('/api/data', f); close(); await load(); } catch (e) { err.textContent = e.message; } } }, 'Guardar')));
 }
+function publishDlg(c) {
+  const err = h('p', { class: 'error', role: 'alert' });
+  api('/api/publish/revisions?congregation=' + c).then(({ revisions }) => {
+    const act = async (body) => { try { await api('/api/publish', { congregation: c, ...body }); close(); await load(); } catch (e) { err.textContent = e.message; } };
+    open(h('h2', {}, 'Publicación · ' + churches()[c]), h('p', {}, 'Al publicar, la comunidad verá exactamente el borrador actual de esta congregación.'),
+      h('button', { class: 'primary', onclick: () => act({ action: 'publish' }) }, 'Publicar ahora'), h('h3', {}, 'Historial'),
+      revisions.slice().reverse().map((r) => h('div', { class: 'entry' }, h('b', {}, `Rev. ${r.rev} · ${{ publish: 'publicada', revert: 'reversión', withdraw: 'retirada' }[r.action]}`), h('small', {}, new Date(r.at).toLocaleString('es-CL')),
+        r.rev !== revisions.length ? h('button', { onclick: () => confirm('¿Volver a la revisión ' + r.rev + '?') && act({ action: 'revert', rev: r.rev }) }, 'Volver a esta') : null)),
+      err, h('footer', { class: 'row' }, h('button', { onclick: () => confirm('¿Retirar TODO lo publicado de esta congregación?') && act({ action: 'withdraw' }) }, 'Retirar publicación'), h('button', { onclick: close }, 'Cerrar')));
+  }).catch((e) => open(h('p', { class: 'error' }, e.message), h('footer', { class: 'row' }, h('button', { onclick: close }, 'Cerrar'))));
+}
+async function assignDlg(item) { // asignar responsable a un registro del borrador
+  const { people } = await api('/api/people'); const f = { assignee: people[0]?.email }; const err = h('p', { class: 'error', role: 'alert' });
+  open(h('h2', {}, 'Asignar responsable'), h('p', {}, item.kind === 'talk' ? item.who || item.title : item.title), field('Responsable', h('select', { onchange: (e) => (f.assignee = e.target.value) }, people.map((p) => h('option', { value: p.email }, p.name)))),
+    h('small', {}, 'Queda como propuesta: no se confirma hasta que la persona acepte.'), err,
+    h('footer', { class: 'row' }, h('button', { onclick: close }, 'Cancelar'), h('button', { class: 'primary', onclick: async () => { try { await api('/api/assignments', { item_key: item.key, assignee: f.assignee }); close(); await load(); } catch (e) { err.textContent = e.message; } } }, 'Proponer')));
+}
+async function proposeDlg(caso) {
+  const { people } = await api('/api/people'); const f = { assignee: people[0]?.email }; const err = h('p', { class: 'error', role: 'alert' });
+  open(h('h2', {}, 'Proponer reemplazo'), h('p', {}, caso.item.title || caso.item.who), field('Reemplazo', h('select', { onchange: (e) => (f.assignee = e.target.value) }, people.map((p) => h('option', { value: p.email }, p.name)))), err,
+    h('footer', { class: 'row' }, h('button', { onclick: close }, 'Cancelar'), h('button', { class: 'primary', onclick: async () => { try { await api(`/api/cases/${caso.id}/replacement`, { assignee: f.assignee }); close(); render(); } catch (e) { err.textContent = e.message; } } }, 'Proponer')));
+}
 function shareDlg() {
-  const url = location.origin + '/?' + new URLSearchParams({ vista: 'lectura', semana: st.week, ...(st.church >= 0 ? { iglesia: st.church } : {}) });
-  open(h('h2', {}, 'Compartir agenda'), h('p', {}, rangeLabel(st.week, addDays(st.week, 6))), h('p', {}, 'Enlace de solo lectura · ' + (st.church >= 0 ? churches()[st.church] : 'Todo el distrito')),
+  const url = location.origin + '/?' + new URLSearchParams({ distrito: st.data.district.slug, vista: 'lectura', semana: st.week, ...(st.church >= 0 ? { iglesia: st.church } : {}) });
+  open(h('h2', {}, 'Compartir agenda'), h('p', {}, rangeLabel(st.week, addDays(st.week, 6))), h('p', {}, 'Enlace de solo lectura · ' + st.data.district.name + ' · ' + (st.church >= 0 ? churches()[st.church] : 'Todo el distrito') + ' · revisión ' + st.data.rev),
     h('p', {}, 'La agenda es pública. Las fichas de turno muestran foto y teléfono del anciano salvo que se hayan ocultado en su ficha.'), h('input', { readonly: true, value: url, onfocus: (e) => e.target.select() }),
     h('footer', { class: 'row' }, navigator.share ? h('button', { onclick: () => navigator.share({ title: 'Agenda distrital', url }) }, 'Compartir…') : null,
       h('button', { onclick: async () => { await navigator.clipboard?.writeText(url); close(); } }, 'Copiar enlace'), h('button', { onclick: close }, 'Cerrar')));
@@ -273,22 +311,24 @@ function shareDlg() {
 function exportPng() { // lámina simple con la misma proyección pública y filtro actual
   const from = st.week, to = addDays(from, 6), items = st.data.items.filter((i) => visibleChurches().includes(i.c) && ['talk', 'event'].includes(i.kind) && overlaps(i, from, to)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   const c = document.createElement('canvas'); c.width = 1080; c.height = Math.max(600, 220 + items.length * 70); const g = c.getContext('2d');
-  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#1c2430'; g.font = 'bold 44px system-ui'; g.fillText('Agenda distrital · Valdivia Sur', 50, 80);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#1c2430'; g.font = 'bold 44px system-ui'; g.fillText('Agenda · ' + st.data.district.name, 50, 80);
   g.font = '30px system-ui'; g.fillText(rangeLabel(from, to) + ' · ' + (st.church >= 0 ? churches()[st.church] : 'Todo el distrito'), 50, 130);
   items.forEach((i, n) => { g.fillStyle = COLORS[i.c]; g.fillRect(50, 170 + n * 70, 8, 50); g.fillStyle = '#1c2430'; g.font = 'bold 26px system-ui'; g.fillText(`${cap(fmt(i.date, { weekday: 'short', day: 'numeric' }))} ${i.time} · ${i.kind === 'talk' ? i.who : i.title}`, 75, 195 + n * 70); g.font = '22px system-ui'; g.fillStyle = '#667085'; g.fillText(churches()[i.c], 75, 222 + n * 70); });
+  g.font = '20px system-ui'; g.fillStyle = '#667085'; g.fillText('Revisión publicada n.º ' + st.data.rev, 50, c.height - 24);
   c.toBlob((b) => { const a = h('a', { href: URL.createObjectURL(b), download: `agenda-${from}.png` }); a.click(); URL.revokeObjectURL(a.href); });
 }
 
 // ---- render ----
-const TABS = [['agenda', 'Agenda semanal'], ['calendario', 'Calendario'], ['directorio', 'Directorio'], ['pastoral', 'Mi agenda pastoral'], ['admin', 'Administración']];
+const TABS = [['agenda', 'Agenda semanal'], ['calendario', 'Calendario'], ['directorio', 'Directorio'], ['asignaciones', 'Mis asignaciones'], ['coordinacion', 'Coordinación'], ['pastor', 'Hoy (pastor)'], ['pastoral', 'Mi agenda pastoral'], ['admin', 'Administración']];
+const visibleTab = (k) => ({ asignaciones: !!me(), pastoral: !!me(), coordinacion: !!me()?.edit?.length, pastor: !!(me()?.pastor?.length || me()?.admin), admin: !!me()?.admin })[k] ?? true;
 async function render() {
-  $('#tabs').replaceChildren(...TABS.filter(([k]) => (k !== 'pastoral' && k !== 'admin') || me()).filter(([k]) => k !== 'admin' || me()?.admin)
+  $('#tabs').replaceChildren(...TABS.filter(([k]) => visibleTab(k))
     .map(([k, n]) => h('button', { role: 'tab', 'aria-selected': st.view === k, onclick: () => { st.view = k; syncUrl(); render(); } }, n)));
-  $('#who').replaceChildren(me() ? h('span', {}, `${me().name} · `, h('button', { onclick: async () => { await api('/api/logout', {}); st.admin = null; await load(); } }, 'Salir')) : h('span', {}, 'Solo lectura ', h('button', { onclick: loginDlg }, 'Ingresar')));
+  $('#who').replaceChildren(me() ? h('span', {}, `${me().name} · `, h('button', { onclick: async () => { await api('/auth/logout', {}); st.admin = null; await load(); } }, 'Salir')) : h('span', {}, 'Solo lectura ', st.data?.login ? h('a', { class: 'btn primary', href: '/auth/login' }, 'Ingresar con Google') : null));
   const app = $('#app');
   if (st.loading) return app.replaceChildren(h('p', { class: 'state' }, 'Cargando…'));
   if (st.error) return app.replaceChildren(h('p', { class: 'state error' }, st.error, ' ', h('button', { onclick: load }, 'Reintentar')));
-  const v = { agenda, calendario, directorio, pastoral, admin: adminView }[st.view]();
+  const v = { agenda, calendario, directorio, pastoral, asignaciones, coordinacion, pastor, admin: adminView }[st.view]();
   app.replaceChildren(await v);
 }
 load();

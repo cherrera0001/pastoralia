@@ -1,7 +1,4 @@
-data.db*
-backup-*.db
 node_modules
-.admin-invite.txt
-server.log
+data.db*
 .env
-.railway-invite.txt
+server.log
