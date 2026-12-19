@@ -43,3 +43,5 @@ nav button[aria-selected=true]{background:var(--blue)}
 .duty,.entry,.cal .cell{border-radius:14px}
 .btn{display:inline-block;text-decoration:none;color:var(--ink)}
 a{color:var(--blue)}
+
+.btn.primary,a.btn.primary{color:#fff}

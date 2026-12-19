@@ -1,8 +1,27 @@
 {
   "name": "pastoralia",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=24" },
-  "scripts": { "start": "node server.mjs", "seed": "node seed.mjs", "test": "node --test test/api.test.mjs" }
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "migrate": "node src/migrate.mjs",
+    "test": "node --test test/*.test.mjs",
+    "seed:demo": "node src/tools/seed-demo.mjs",
+    "e2e": "node test/e2e-movil.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "openid-client": "^6.9.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "jose": "^6.3.1"
+  },
+  "description": "PastoralIA: agenda y coordinación para distritos de iglesias",
+  "author": "Pastor Rodrigo Peña",
+  "license": "UNLICENSED"
 }
