@@ -65,4 +65,8 @@ try {
   await ev("window.confirm=()=>true"); await clickOk('Cancelar invitación'); await until("document.body.innerText.includes('Revocado')", 'invitación cancelada → revocado');
   console.log('E2E MÓVIL OK · capturas:', shots.join(' '));
 } catch (e) { console.error('E2E FALLÓ:', e.message); shots.push(await shot('e2e-fallo.png')); console.error('captura:', shots.at(-1)); process.exitCode = 1; }
-finally { sock.close(); chrome.kill(); await env.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+finally {
+  sock.close(); await env.close();
+  const exited = new Promise((r) => chrome.once('exit', r)); chrome.kill(); await Promise.race([exited, sleep(5000)]); // esperar a que Chrome suelte el perfil
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* la limpieza de /tmp no es un fallo de la prueba */ }
+}
