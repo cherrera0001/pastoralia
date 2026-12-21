@@ -13,6 +13,8 @@ export async function createDb(url = process.env.DATABASE_URL) {
   const { default: pg } = await import('pg');
   pg.types.setTypeParser(DATE_OID, (v) => v);
   const pool = new pg.Pool({ connectionString: url, max: 10, ssl: process.env.PGSSL === '1' ? { rejectUnauthorized: false } : undefined });
+  // Sin este manejador, un reinicio o conmutación de Postgres (error en un cliente inactivo) tumba el proceso.
+  pool.on('error', (e) => console.error('[pg] error en conexión inactiva:', e.message));
   const wrap = (c) => ({ query: async (sql, p = []) => (await c.query(sql, p)).rows });
   return {
     ...wrap(pool), exec: (sql) => pool.query(sql), kind: 'postgres', close: () => pool.end(),

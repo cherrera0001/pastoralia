@@ -6,7 +6,7 @@ Agenda y coordinación para distritos de iglesias. Node ≥ 24 · PostgreSQL · 
 
 ```bash
 npm install
-npm test                      # 36 pruebas sobre Postgres real (PGlite) + OIDC simulado con tokens firmados
+npm test                      # 39 pruebas; con TEST_DATABASE_URL corren contra PostgreSQL real, sin ella sobre PGlite; OIDC simulado con tokens firmados
 node test/e2e-movil.mjs       # recorrido completo en Chrome, viewport 390×844 (requiere Chrome)
 DATABASE_URL=postgres://… npm start   # sin DATABASE_URL arranca con PGlite en memoria (solo desarrollo)
 ```
@@ -19,6 +19,8 @@ DATABASE_URL=postgres://… npm start   # sin DATABASE_URL arranca con PGlite en
 | `GOOGLE_ALLOWED_HD` | (opcional) dominios de Google Workspace permitidos, separados por coma |
 | `BOOTSTRAP_ADMIN_EMAIL` | Primer administrador: solo se usa si no hay usuarios; entra con su cuenta de Google |
 | `BOOTSTRAP_DISTRICT_SLUG/NAME` | Distrito inicial (por defecto `valdivia-sur`) |
+| `TRUST_PROXY=1` | Detrás de Railway u otro proxy: usa `X-Forwarded-For` para el límite de solicitudes por IP |
+| `TEST_DATABASE_URL` | Solo pruebas: servidor PostgreSQL contra el que corre la suite (crea y borra una base por archivo) |
 
 Redirect URI a registrar en Google Cloud: `<PUBLIC_URL>/auth/callback`.
 

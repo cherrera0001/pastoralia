@@ -1,7 +1,7 @@
 // Operación: importación en seco, restauración aislada de un respaldo y migraciones.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boot } from './helpers.mjs';
+import { boot, newDb } from './helpers.mjs';
 import { createDb } from '../src/db.mjs';
 import { migrate } from '../src/migrate.mjs';
 import { dumpDb, restoreDb, TABLES } from '../src/tools/backup.mjs';
@@ -37,9 +37,9 @@ test('OP2 respaldo y restauración en base aislada: mismas filas, misma vista p�
   await call('/api/publish', { congregation: 0, action: 'publish' }, adm.cookie);
   const dump = await dumpDb(db);
   assert.ok(!('session' in dump.tables) && !('oidc_flow' in dump.tables), 'las sesiones no se respaldan');
-  const fresh = await createDb('memory'); await migrate(fresh);
+  const fresh = await newDb();
   await assert.rejects(restoreDb(db, dump), /no está vacía/, 'jamás restaura sobre datos vivos');
-  const counts = await restoreDb(fresh, JSON.parse(JSON.stringify(dump))); // pasa por JSON como en un archivo real
+  let counts; try { counts = await restoreDb(fresh, JSON.parse(JSON.stringify(dump))); } catch (e) { await fresh.close(); throw e; } // pasa por JSON como en un archivo real; no deja conexiones colgadas si falla
   for (const t of TABLES) assert.equal(counts[t], dump.tables[t].length, 'filas de ' + t);
   const proj = async (d) => JSON.stringify((await d.query("SELECT snapshot FROM publication p WHERE rev=(SELECT MAX(rev) FROM publication WHERE congregation_id=p.congregation_id) ORDER BY congregation_id"))); 
   assert.equal(await proj(fresh), await proj(db), 'la vista pública restaurada es idéntica');
@@ -50,7 +50,7 @@ test('OP2 respaldo y restauración en base aislada: mismas filas, misma vista p�
 });
 
 test('OP3 migraciones: idempotentes y el esquema impone las reglas clave', async () => {
-  const d = await createDb('memory'); assert.deepEqual(await migrate(d), ['001_init.sql', '002_accesos.sql']); assert.deepEqual(await migrate(d), []);
+  const d = await newDb({ migrated: false }); assert.deepEqual(await migrate(d), ['001_init.sql', '002_accesos.sql']); assert.deepEqual(await migrate(d), []);
   const idx = (await d.query("SELECT indexname FROM pg_indexes WHERE schemaname='public'")).map((r) => r.indexname);
   for (const i of ['one_confirmed', 'one_pending', 'one_open_case', 'app_user_email_lower']) assert.ok(idx.includes(i), 'índice ' + i);
   await d.close();
@@ -58,7 +58,7 @@ test('OP3 migraciones: idempotentes y el esquema impone las reglas clave', async
 
 test('OP4 el dataset de demostración es sintético, queda publicado y cumple las restricciones', async () => {
   const { seedDemo } = await import('../src/tools/seed-demo.mjs');
-  const d = await createDb('memory'); await migrate(d); const r = await seedDemo(d, 'demo');
+  const d = await newDb(); const r = await seedDemo(d, 'demo');
   assert.equal(Object.keys(r.congregations).length, 4);
   const pub = await d.query("SELECT snapshot FROM publication WHERE rev=1"); assert.ok(pub.flatMap((p) => p.snapshot).length >= 8);
   assert.equal((await d.query("SELECT COUNT(*)::int n FROM agenda_item WHERE phone<>'' OR photo<>''"))[0].n, 0, 'sin teléfonos ni fotos');

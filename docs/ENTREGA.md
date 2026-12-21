@@ -74,3 +74,10 @@ Crear el cliente OAuth en Google Cloud y provisionar PostgreSQL en Railway (ver 
 | `npm test` | 37 pruebas · 37 aprobadas · 0 fallos · exit 0 |
 | `node test/e2e-movil.mjs` ×3 | 3/3 OK · exit 0 (una corrida anterior terminó con exit 1 sin mensaje de fallo y no se reprodujo en 4 intentos posteriores; se deja como observación) |
 | `node --check` en todos los módulos | exit 0 |
+
+## Cierre de la brecha «Postgres real» (21-dic-2026)
+La suite ahora corre contra un servidor **PostgreSQL 19 real** además de PGlite (`TEST_DATABASE_URL`; en CI, contenedor `postgres:17`). Resultado local: 39 pruebas aprobadas sobre ambos motores y E2E móvil OK sobre Postgres real. Defectos que solo apareció con el motor real y ya están corregidos:
+1. La restauración de respaldos serializaba mal las columnas `jsonb` que contienen listas (`team`, `snapshot`): habría fallado en producción.
+2. El cliente `pg` no manejaba errores de conexión inactiva: un reinicio de la base habría tumbado el proceso.
+3. Una prueba fallida dejaba conexiones abiertas y colgaba la ejecución en vez de reportar el error.
+Además: límite de solicitudes por IP (`AB1–AB2`). Sigue pendiente probar Google real y un Postgres administrado.

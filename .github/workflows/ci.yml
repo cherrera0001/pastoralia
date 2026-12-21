@@ -3,10 +3,20 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: pia, POSTGRES_PASSWORD: pia, POSTGRES_DB: postgres }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U pia" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://pia:pia@127.0.0.1:5432/postgres   # la suite corre contra PostgreSQL REAL (una base nueva por archivo)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: npm ci
-      - run: npm test          # PostgreSQL real (PGlite), OIDC simulado con tokens firmados, 36 pruebas
-      - run: node test/e2e-movil.mjs   # recorrido completo en Chrome con viewport móvil
+      - run: npm test
+      - run: node test/e2e-movil.mjs   # recorrido completo en Chrome con viewport móvil, también sobre Postgres real
+      - run: env -u TEST_DATABASE_URL npm test   # y la misma suite sobre PGlite (desarrollo sin servidor)

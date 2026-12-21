@@ -34,8 +34,20 @@ async function mockIdp(clientId, clientSecret) {
   return idp;
 }
 
+// Base de datos de prueba aislada. Con TEST_DATABASE_URL usa un servidor PostgreSQL REAL (una base nueva por prueba); sin ella, PGlite.
+export async function newDb({ migrated = true } = {}) {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) { const d = await createDb('memory'); if (migrated) await migrate(d); return d; }
+  const { default: pg } = await import('pg');
+  const admin = new pg.Client({ connectionString: url }); await admin.connect();
+  const name = 'pia_t_' + crypto.randomBytes(6).toString('hex'); await admin.query(`CREATE DATABASE ${name}`);
+  const u = new URL(url); u.pathname = '/' + name; const d = await createDb(u.href); if (migrated) await migrate(d);
+  const close = d.close.bind(d); d.close = async () => { await close(); await admin.query(`DROP DATABASE ${name} WITH (FORCE)`); await admin.end(); };
+  return d;
+}
+
 export async function boot() {
-  const db = await createDb('memory'); await migrate(db);
+  const db = await newDb();
   const clock = { t: Date.parse('2026-12-19T12:00:00Z') };
   const cfg = { issuer: '', clientId: 'cid', clientSecret: 'csecret', baseUrl: '', allowedDomains: [], insecure: true };
   const idp = await mockIdp(cfg.clientId, cfg.clientSecret); cfg.issuer = idp.issuer;

@@ -12,12 +12,22 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 const today = (now) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santiago' }).format(new Date(now()));
 const cookies = (req) => Object.fromEntries((req.headers.cookie || '').split(/;\s*/).filter(Boolean).map((c) => c.split('=').map(decodeURIComponent)));
 const PROD = () => process.env.NODE_ENV === 'production';
+// Límite de solicitudes por IP (ventana deslizante en memoria; con varias instancias hará falta un almacén compartido).
+const LIMITS = { auth: [60, 10 * 60e3], write: [300, 60e3] };
+const clientIp = (req) => (process.env.TRUST_PROXY === '1' ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '') || req.socket.remoteAddress || '?';
 
 export function createApp(db, { now = () => Date.now(), authConfig = null } = {}) {
   const core = createCore(db, { now });
   const auth = authConfig ? createAuth(core, authConfig) : null;
   const { one, canEdit, canPublish, audit } = core;
 
+  const hits = new Map();
+  const limited = (kind, ip) => { // true si excede el límite
+    const [max, win] = LIMITS[kind], k = kind + '|' + ip, t = now(), arr = (hits.get(k) || []).filter((x) => x > t - win);
+    arr.push(t); hits.set(k, arr);
+    if (hits.size > 5000) for (const [kk, v] of hits) if (!v.length || v[v.length - 1] < t - 10 * 60e3) hits.delete(kk);
+    return arr.length > max;
+  };
   const districtOf = async (url) => {
     const slug = url.searchParams.get('distrito');
     return slug ? one('SELECT * FROM district WHERE slug=$1', [slug]) : one('SELECT * FROM district ORDER BY id LIMIT 1');
@@ -33,6 +43,9 @@ export function createApp(db, { now = () => Date.now(), authConfig = null } = {}
     const u = auth ? await auth.userFromToken(sid) : null;
     const secure = PROD() ? '; Secure' : '';
     try {
+      const ip = clientIp(req);
+      if ((p === '/auth/login' || p === '/auth/callback') && limited('auth', ip)) return send(429, { error: 'demasiados intentos; espera unos minutos' }, { 'retry-after': '600' });
+      if (req.method === 'POST' && limited('write', ip)) return send(429, { error: 'demasiadas solicitudes; espera un momento' }, { 'retry-after': '60' });
       // CSRF: POST solo JSON y, si hay Origin, del mismo host.
       if (req.method === 'POST') {
         const origin = req.headers.origin;

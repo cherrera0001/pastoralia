@@ -24,7 +24,9 @@ Ver el README. Obligatorias en producción: `DATABASE_URL`, `GOOGLE_CLIENT_ID`, 
 - Publicar y administrar accesos exigen autenticación reciente en Google (≤ 15 min).
 - **El segundo factor lo aplica Google.** En cuentas personales no se puede forzar desde la aplicación; para garantizarlo, usar Google Workspace con verificación en dos pasos obligatoria y `GOOGLE_ALLOWED_HD`.
 - CSRF: solo JSON y mismo origen. Cookies `HttpOnly`/`SameSite=Lax`. CSP restrictiva.
-- Pendiente: Row Level Security en Postgres, límite de intentos por IP, rotación de secretos documentada.
+- Límite de solicitudes por IP: ingreso 60 / 10 min, escrituras 300 / min (en memoria: con más de una instancia hay que moverlo a un almacén compartido). Activar `TRUST_PROXY=1` en Railway.
+- Cliente Postgres con manejador de errores de conexión inactiva (un reinicio de la base ya no tumba el proceso).
+- Pendiente: Row Level Security en Postgres, rotación de secretos documentada.
 
 ## Respaldo y restauración
 - Lógico y portable: `node src/tools/backup.mjs dump respaldo.json` / `restore respaldo.json` (solo sobre una base **vacía** y migrada; no respalda sesiones). Probado en base aislada (`OP2`).

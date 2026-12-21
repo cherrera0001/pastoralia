@@ -19,8 +19,10 @@ export async function restoreDb(db, dump) {
   for (const t of TABLES) if ((await db.query(`SELECT 1 x FROM ${t} LIMIT 1`)).length) throw new Error(`la base destino no está vacía (${t}); restaura solo en una base nueva`);
   await db.tx(async (tx) => {
     for (const t of TABLES) {
+      // El tipo de cada columna decide la serialización: jsonb -> JSON (objetos Y listas); text[] -> arreglo de Postgres.
+      const types = Object.fromEntries((await tx.query("SELECT column_name c, data_type d FROM information_schema.columns WHERE table_schema='public' AND table_name=$1", [t])).map((r) => [r.c, r.d]));
       for (const row of dump.tables[t] || []) {
-        const cols = Object.keys(row), vals = cols.map((c) => (row[c] !== null && typeof row[c] === 'object' && !Array.isArray(row[c]) ? JSON.stringify(row[c]) : row[c]));
+        const cols = Object.keys(row), vals = cols.map((c) => (row[c] !== null && ['jsonb', 'json'].includes(types[c]) ? JSON.stringify(row[c]) : row[c]));
         await tx.query(`INSERT INTO ${t}(${cols.join(',')}) OVERRIDING SYSTEM VALUE VALUES(${cols.map((_, i) => '$' + (i + 1)).join(',')})`, vals);
       }
       const hasId = (await tx.query("SELECT 1 x FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 AND column_name='id' AND is_identity='YES'", [t])).length;
