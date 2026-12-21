@@ -76,7 +76,7 @@ Crear el cliente OAuth en Google Cloud y provisionar PostgreSQL en Railway (ver 
 | `node --check` en todos los módulos | exit 0 |
 
 ## Cierre de la brecha «Postgres real» (21-dic-2026)
-La suite ahora corre contra un servidor **PostgreSQL 19 real** además de PGlite (`TEST_DATABASE_URL`; en CI, contenedor `postgres:17`). Resultado local: 39 pruebas aprobadas sobre ambos motores y E2E móvil OK sobre Postgres real. Defectos que solo apareció con el motor real y ya están corregidos:
+La suite ahora corre contra un servidor **PostgreSQL 19 real** además de PGlite (`TEST_DATABASE_URL`; en CI, contenedor `postgres:17`). Resultado local: 40 pruebas aprobadas sobre ambos motores y E2E móvil OK sobre Postgres real. Defectos que solo apareció con el motor real y ya están corregidos:
 1. La restauración de respaldos serializaba mal las columnas `jsonb` que contienen listas (`team`, `snapshot`): habría fallado en producción.
 2. El cliente `pg` no manejaba errores de conexión inactiva: un reinicio de la base habría tumbado el proceso.
 3. Una prueba fallida dejaba conexiones abiertas y colgaba la ejecución en vez de reportar el error.

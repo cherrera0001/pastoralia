@@ -27,7 +27,7 @@ Base: la URL pública del servicio. Todas las respuestas son JSON salvo ICS y PD
 ## Identidad
 | Ruta | Descripción |
 |---|---|
-| `GET /auth/login[?reauth=1]` | redirige a Google (código + PKCE, `state`, `nonce`); `reauth=1` fuerza `prompt=login&max_age=0` |
+| `GET /auth/login[?reauth=1]` | redirige a Google (código + PKCE, `state`, `nonce`); `reauth=1` fuerza `prompt=login` (Google no emite `auth_time`; se valida solo si viene) |
 | `GET /auth/callback` | valida el `id_token`, exige correo verificado e invitación vigente o acceso activo; emite la sesión |
 | `POST /auth/logout` | cierra la sesión |
 

@@ -6,7 +6,7 @@ Agenda y coordinación para distritos de iglesias. Node ≥ 24 · PostgreSQL · 
 
 ```bash
 npm install
-npm test                      # 39 pruebas; con TEST_DATABASE_URL corren contra PostgreSQL real, sin ella sobre PGlite; OIDC simulado con tokens firmados
+npm test                      # 40 pruebas; con TEST_DATABASE_URL corren contra PostgreSQL real, sin ella sobre PGlite; OIDC simulado con tokens firmados
 node test/e2e-movil.mjs       # recorrido completo en Chrome, viewport 390×844 (requiere Chrome)
 DATABASE_URL=postgres://… npm start   # sin DATABASE_URL arranca con PGlite en memoria (solo desarrollo)
 ```
@@ -47,4 +47,4 @@ Plataforma multi-distrito para publicar una agenda confiable y coordinar respons
 - `src/tools/import.mjs` (importación **en seco** por defecto) · `src/tools/backup.mjs` (respaldo y restauración en base vacía).
 
 ## Identidad y MFA — límite que importa
-La aplicación **no guarda contraseñas ni implementa segundo factor**: lo hace Google. Para acciones críticas (publicar, administrar accesos) exige una autenticación reciente (≤ 15 min; `prompt=login` + `max_age`). Una cuenta personal de Google **no puede obligarse** a tener verificación en dos pasos desde esta aplicación; para garantizarlo hay que usar Google Workspace con 2SV obligatorio y `GOOGLE_ALLOWED_HD`.
+La aplicación **no guarda contraseñas ni implementa segundo factor**: lo hace Google. Para acciones críticas (publicar, administrar accesos) exige una autenticación reciente (≤ 15 min; `prompt=login`; Google no emite `auth_time`, así que no se usa `max_age`). Una cuenta personal de Google **no puede obligarse** a tener verificación en dos pasos desde esta aplicación; para garantizarlo hay que usar Google Workspace con 2SV obligatorio y `GOOGLE_ALLOWED_HD`.
