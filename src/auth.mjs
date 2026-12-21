@@ -24,7 +24,7 @@ export function createAuth(core, cfg) {
     const challenge = await oidc.calculatePKCECodeChallenge(verifier);
     await db.query("DELETE FROM oidc_flow WHERE created_at < $1", [new Date(now() - 10 * 60e3).toISOString()]);
     await db.query('INSERT INTO oidc_flow(state,verifier,nonce,created_at,reauth) VALUES($1,$2,$3,$4,$5)', [state, verifier, nonce, new Date(now()).toISOString(), reauth]);
-    return oidc.buildAuthorizationUrl(c, { redirect_uri: redirectUri(), scope: 'openid email profile', state, nonce, code_challenge: challenge, code_challenge_method: 'S256', prompt: reauth ? 'login' : 'select_account', ...(reauth ? { max_age: '0' } : {}) }).href;
+    return oidc.buildAuthorizationUrl(c, { redirect_uri: redirectUri(), scope: 'openid email profile', state, nonce, code_challenge: challenge, code_challenge_method: 'S256', prompt: reauth ? 'login' : 'select_account' }).href; // prompt=login: Google vuelve a pedir credenciales (no emite auth_time, por eso no se usa max_age)
   }
 
   // Devuelve { ok, token } | { ok:false, code, message }. El usuario debe estar registrado de antemano por un administrador.
@@ -35,9 +35,11 @@ export function createAuth(core, cfg) {
     if (!flow || new Date(flow.created_at).getTime() < now() - 10 * 60e3) return { ok: false, code: 400, message: 'inicio de sesión vencido o inválido' };
     let claims;
     try {
-      const tokens = await oidc.authorizationCodeGrant(await config(), new URL(redirectUri() + url.search), { pkceCodeVerifier: flow.verifier, expectedState: state, expectedNonce: flow.nonce, idTokenExpected: true, ...(flow.reauth ? { maxAge: 300 } : {}) });
+      const tokens = await oidc.authorizationCodeGrant(await config(), new URL(redirectUri() + url.search), { pkceCodeVerifier: flow.verifier, expectedState: state, expectedNonce: flow.nonce, idTokenExpected: true });
       claims = tokens.claims();
-    } catch { return { ok: false, code: 401, message: 'Google no confirmó la identidad' }; }
+    } catch (e) { console.error('[auth] falló el intercambio con el proveedor:', e.name, e.message, e.code || ''); return { ok: false, code: 401, message: 'Google no confirmó la identidad' }; }
+    // Si el proveedor informa auth_time, debe ser reciente; Google no lo informa y se confía en prompt=login.
+    if (flow.reauth && claims?.auth_time && Date.now() / 1000 - claims.auth_time > 300) return { ok: false, code: 401, message: 'la verificación de identidad no es reciente' };
     if (!claims?.email || claims.email_verified !== true) return { ok: false, code: 403, message: 'el correo de Google no está verificado' };
     if (cfg.allowedDomains.length && !cfg.allowedDomains.includes(String(claims.hd || '').toLowerCase())) return { ok: false, code: 403, message: 'dominio no permitido' };
     const u = (await db.query('SELECT * FROM app_user WHERE lower(email)=lower($1)', [claims.email]))[0];

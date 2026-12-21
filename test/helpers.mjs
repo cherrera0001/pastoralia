@@ -24,7 +24,7 @@ async function mockIdp(clientId, clientSecret) {
       let b = ''; for await (const c of req) b += c; const f = new URLSearchParams(b); const rec = idp.codes.get(f.get('code')); idp.codes.delete(f.get('code'));
       if (!rec || f.get('client_secret') !== clientSecret) return json({ error: 'invalid_grant' }, 400);
       if (crypto.createHash('sha256').update(f.get('code_verifier') || '').digest('base64url') !== rec.challenge) return json({ error: 'invalid_grant', error_description: 'PKCE' }, 400);
-      const w = rec.who, claims = { auth_time: Math.floor(Date.now() / 1000), email: w.email, email_verified: w.email_verified ?? true, name: w.name || w.email.split('@')[0], nonce: rec.nonce, ...(w.hd ? { hd: w.hd } : {}) };
+      const w = rec.who, claims = { auth_time: w.noAuthTime ? undefined : (w.authTime ?? Math.floor(Date.now() / 1000)), email: w.email, email_verified: w.email_verified ?? true, name: w.name || w.email.split('@')[0], nonce: rec.nonce, ...(w.hd ? { hd: w.hd } : {}) };
       const idToken = await new SignJWT(claims).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(idp.issuer).setAudience(clientId).setSubject(w.sub || 'sub-' + w.email).setIssuedAt().setExpirationTime('5m').sign(privateKey);
       return json({ access_token: 'at', token_type: 'Bearer', expires_in: 300, id_token: idToken });
     }

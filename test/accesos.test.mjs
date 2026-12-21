@@ -110,3 +110,8 @@ test('R2 acciones críticas exigen verificación reciente de Google (reautentica
   assert.equal((await call('/api/admin', { action: 'access', op: 'invite', email: 'nuevo@t.test', name: 'n', congregations: [0], role: 'coordinador' }, r.cookie)).status, 200);
   assert.ok((await history()).some((h) => h.action === 'Reautenticó'));
 });
+
+test('R3 Google real no emite auth_time: la reautenticación (prompt=login) igual funciona; un auth_time viejo se rechaza', async () => {
+  const r = await signIn('admin@t.test', { noAuthTime: true }, { reauth: true }); assert.equal(r.status, 302, 'sin auth_time, como Google');
+  assert.equal((await signIn('admin@t.test', { authTime: Math.floor(Date.now() / 1000) - 3600 }, { reauth: true })).status, 401, 'auth_time de hace una hora no cuenta como reciente');
+});

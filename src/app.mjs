@@ -62,7 +62,10 @@ export function createApp(db, { now = () => Date.now(), authConfig = null } = {}
       if (p === '/auth/callback' && req.method === 'GET') {
         if (!auth) return send(503, { error: 'ingreso no configurado' });
         const r = await auth.finishLogin(req.url);
-        if (!r.ok) return text(r.code, `<!doctype html><meta charset=utf-8><title>Acceso</title><p>${String(r.message).replace(/[<>&]/g, '')}</p><p><a href="/">Volver</a></p>`, 'text/html; charset=utf-8');
+        if (!r.ok) return text(r.code, `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acceso · PastoralIA</title>
+<body style="font:16px/1.5 system-ui,sans-serif;background:#f5f7fb;color:#152c49;display:grid;place-items:center;min-height:100vh;margin:0"><main style="background:#fff;border:1px solid #e1e7ef;border-radius:16px;padding:28px;max-width:420px">
+<h1 style="font-size:1.2rem;margin:0 0 8px">No pudimos darte acceso</h1><p>${String(r.message).replace(/[<>&"]/g, '')}.</p><p style="color:#60728a;font-size:.9rem">La agenda pública sigue disponible sin cuenta.</p>
+<a href="/" style="display:inline-block;margin-top:8px;padding:10px 16px;border-radius:10px;background:#215fc4;color:#fff;text-decoration:none">Volver a la agenda</a></main>`, 'text/html; charset=utf-8');
         res.writeHead(302, { location: '/', 'set-cookie': `sid=${r.token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${POLICY.sessionHours * 3600}${secure}` }); return res.end();
       }
       if (p === '/auth/logout' && req.method === 'POST') {
