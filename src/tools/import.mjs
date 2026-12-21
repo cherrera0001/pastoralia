@@ -12,10 +12,11 @@ export async function planImport(db, items, slug) {
   const d = (await db.query('SELECT id FROM district WHERE slug=$1', [slug]))[0]; if (!d) throw new Error('distrito no existe: ' + slug);
   const congs = (await db.query('SELECT id FROM congregation WHERE district_id=$1 ORDER BY id', [d.id])).map((r) => r.id); // el índice del original (0..n) se mapea por orden
   const existing = new Set((await db.query('SELECT id FROM agenda_item')).map((r) => r.id));
-  const plan = { create: [], skipExisting: [], replace: [], invalid: [], contactsHeldBack: 0 };
-  for (const i of items) {
+  const plan = { create: [], skipExisting: [], replace: [], invalid: [], contactsHeldBack: 0, fixed: [] };
+  for (let i of items) {
     const reason = !KINDS.has(i.kind) ? 'tipo desconocido' : congs[i.c] === undefined ? 'sin congregación válida' : (!['elder', 'board'].includes(i.kind) && !validDate(i.date)) ? 'fecha inválida' : !validTime(i.time) ? 'hora inválida' : (i.deleted ? 'eliminado en origen' : null);
     if (reason) { plan.invalid.push({ key: i.key, kind: i.kind, reason }); continue; }
+    if (i.end && i.date && i.end < i.date) { plan.fixed.push({ key: i.key, title: i.title, date: i.date, end: i.end }); i = { ...i, end: i.date }; } // fin anterior al inicio: dato corrupto del original
     if (i.phone || i.photo) plan.contactsHeldBack++;
     (existing.has(i.key) ? plan.skipExisting : plan.create).push({ ...i, congregation_id: congs[i.c] });
   }
@@ -43,6 +44,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!file || args.indexOf('--district') < 0) { console.error('Uso: import.mjs export.json --district <slug> [--apply] [--replace]'); process.exit(1); }
   const j = JSON.parse(fs.readFileSync(file, 'utf8')); const db = await createDb(); const plan = await planImport(db, Array.isArray(j) ? j : j.items, slug);
   console.log(`Plan: ${plan.create.length} nuevos, ${plan.skipExisting.length} ya existen, ${plan.invalid.length} descartados, ${plan.contactsHeldBack} con contacto que NO se publicará.`);
+  for (const x of plan.fixed) console.log(`  corregido: "${x.title}" ${x.date}: fin ${x.end} anterior al inicio; se usa el día de inicio`);
   for (const x of plan.invalid.slice(0, 10)) console.log('  descartado:', x.kind, x.key, '-', x.reason);
   if (!args.includes('--apply')) console.log('EN SECO: no se escribió nada. Agrega --apply para importar como borrador.');
   else console.log(`Importados ${await applyImport(db, plan, { replace: args.includes('--replace') })} registros como BORRADOR (sin publicar).`);
