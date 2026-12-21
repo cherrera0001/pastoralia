@@ -7,11 +7,12 @@
     "node": ">=24"
   },
   "scripts": {
-    "start": "node server.mjs",
+    "start": "node --env-file-if-exists=.env server.mjs",
     "migrate": "node src/migrate.mjs",
     "test": "node --test test/*.test.mjs",
     "seed:demo": "node src/tools/seed-demo.mjs",
-    "e2e": "node test/e2e-movil.mjs"
+    "e2e": "node test/e2e-movil.mjs",
+    "dev": "node --env-file-if-exists=.env server.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
