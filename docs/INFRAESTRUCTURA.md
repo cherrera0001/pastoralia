@@ -34,3 +34,9 @@ Ver el README. Obligatorias en producción: `DATABASE_URL`, `GOOGLE_CLIENT_ID`, 
 
 ## Integración continua
 `.github/workflows/ci.yml`: `npm ci`, `npm test` (Postgres real + OIDC simulado con tokens firmados) y el recorrido E2E en Chrome móvil.
+
+## Estado de producción (2026-12-22)
+- Railway: servicio `pastoralia` (Dockerfile) + PostgreSQL administrado; `DATABASE_URL` por referencia al servicio Postgres; `TRUST_PROXY=1`, `NODE_ENV=production`.
+- Ingreso real con Google (cliente OAuth con URIs de `localhost:3000` y de producción).
+- Datos del distrito Valdivia Sur cargados con `src/tools/import.mjs` (47 registros, **como borrador**, contactos sin publicar). Los datos reales no se versionan en este repositorio.
+- El importador corrige las fechas de fin anteriores al inicio (datos corruptos del sistema original) y las informa.
