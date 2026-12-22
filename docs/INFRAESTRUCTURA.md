@@ -40,3 +40,5 @@ Ver el README. Obligatorias en producción: `DATABASE_URL`, `GOOGLE_CLIENT_ID`, 
 - Ingreso real con Google (cliente OAuth con URIs de `localhost:3000` y de producción).
 - Datos del distrito Valdivia Sur cargados con `src/tools/import.mjs` (47 registros, **como borrador**, contactos sin publicar). Los datos reales no se versionan en este repositorio.
 - El importador corrige las fechas de fin anteriores al inicio (datos corruptos del sistema original) y las informa.
+
+- URL vigente: https://pastoralia-production.up.railway.app (provisoria hasta asignar dominio propio; pasos de migración de dominio en el README, sección «URL actual»).

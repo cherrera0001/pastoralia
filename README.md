@@ -2,6 +2,12 @@
 
 > **Autor material del proyecto: Pastor Rodrigo Peña** (Distrito Valdivia Sur, Iglesia Adventista del Séptimo Día). Ver [`AUTHORS.md`](AUTHORS.md). Licencia: aún no definida por el autor (todos los derechos reservados).
 
+## URL actual
+
+**https://pastoralia-production.up.railway.app** (Railway, PostgreSQL administrado). Es una URL provisoria: aún no se asigna un dominio propio (NIC).
+
+Al asignar el dominio definitivo hay que, en este orden: (1) apuntar el dominio al servicio en Railway; (2) cambiar `PUBLIC_URL`; (3) agregar `https://<dominio>/auth/callback` en *URIs de redireccionamiento autorizados* del cliente OAuth de Google y en *Orígenes autorizados*; (4) actualizar esta sección. Mientras no se haga (3), el ingreso con Google fallará en el dominio nuevo.
+
 Agenda y coordinación para distritos de iglesias. Node ≥ 24 · PostgreSQL · ingreso con Google (OpenID Connect) · sin framework de front.
 
 ```bash
